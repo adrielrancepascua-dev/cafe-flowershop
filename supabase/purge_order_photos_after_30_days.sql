@@ -1,5 +1,5 @@
--- Drop photos for orders whose pickup month is already over.
--- A July reservation for November stays until December. Order rows stay.
+-- Drop photos only for completed orders whose pickup was more than a month ago.
+-- Open, ready, picked up, and delivered orders keep their photos.
 -- The Storage API must delete the files. These functions only list them and
 -- mark the order columns so the app does not keep pointing at a missing file.
 
@@ -20,29 +20,19 @@ $$;
 drop function if exists public.list_expired_order_attachment_paths(integer);
 
 create or replace function public.list_expired_order_attachment_paths(p_limit integer default 200)
-returns table(object_name text, created_at timestamptz, scheduled_for timestamptz)
+returns table(object_name text, created_at timestamptz, scheduled_for timestamptz, order_status text)
 language sql
 stable
 security definer
 set search_path = public, storage
 as $$
-  select o.name, o.created_at, fo.scheduled_for
+  select o.name, o.created_at, fo.scheduled_for, fo.status
   from storage.objects o
-  left join public.flower_orders fo
+  join public.flower_orders fo
     on split_part(o.name, '/', 1) = fo.id
   where o.bucket_id = 'order-attachments'
-    and (
-      (
-        fo.id is not null
-        and (fo.scheduled_for at time zone 'Asia/Manila')
-          < date_trunc('month', now() at time zone 'Asia/Manila')
-      )
-      or (
-        fo.id is null
-        and (o.created_at at time zone 'Asia/Manila')
-          < date_trunc('month', now() at time zone 'Asia/Manila')
-      )
-    )
+    and fo.status = 'completed'
+    and fo.scheduled_for < now() - interval '1 month'
   order by o.created_at
   limit least(greatest(coalesce(p_limit, 200), 1), 500);
 $$;

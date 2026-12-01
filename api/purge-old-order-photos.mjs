@@ -2,17 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const BUCKET = 'order-attachments';
 const BATCH_LIMIT = 200;
-
-function manilaMonthKey(value) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Manila',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(new Date(value));
-  const year = parts.find((part) => part.type === 'year')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
-  return year && month ? `${year}-${month}` : '';
-}
+const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function json(res, status, body) {
   res.status(status).json(body);
@@ -57,11 +47,15 @@ export async function purgeExpiredOrderPhotos(admin, supabaseUrl, serviceRoleKey
     throw new Error(error.message);
   }
 
-  const currentMonth = manilaMonthKey(new Date());
+  const cutoffMs = Date.now() - RETENTION_MS;
   const expired = (data || []).filter((row) => {
-    const basis = row.scheduled_for || row.created_at;
-    const monthKey = manilaMonthKey(basis);
-    return row.object_name && monthKey && monthKey < currentMonth;
+    const scheduledMs = new Date(row.scheduled_for).getTime();
+    return (
+      row.object_name &&
+      row.order_status === 'completed' &&
+      Number.isFinite(scheduledMs) &&
+      scheduledMs < cutoffMs
+    );
   });
 
   if (expired.length === 0) {
