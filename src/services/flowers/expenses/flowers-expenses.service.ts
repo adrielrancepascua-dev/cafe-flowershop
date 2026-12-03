@@ -32,13 +32,16 @@ async function withSupabaseExpenses<T>(
   return fallback();
 }
 
-export async function listFlowerStaffExpenses(staffId?: string) {
+export async function listFlowerStaffExpenses(options?: {
+  staffId?: string;
+  branchId?: string | null;
+}) {
   return withSupabaseExpenses(
     async () => {
       const { listFlowerStaffExpensesSupabase } = await import('./flowers-expenses.supabase');
-      return listFlowerStaffExpensesSupabase(staffId);
+      return listFlowerStaffExpensesSupabase(options);
     },
-    () => listFlowerStaffExpensesLocal(staffId),
+    () => listFlowerStaffExpensesLocal(options),
   );
 }
 

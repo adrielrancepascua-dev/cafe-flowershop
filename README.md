@@ -14,6 +14,7 @@ Flowers-only operations system for **Papers & Petals** (Dagupan, San Carlos, Urd
 - Per-branch inventory with admin stock in/out and staff-accessible inter-branch transfer requests (receiving branch confirms before stock is added)
 - Stock deducts when **all orders for a pickup day at that branch** are picked up, delivered, or completed
 - Staff expenses + admin supplier costs
+- Staff can view expenses for their assigned branch only; admins and co-admins retain all-branch access
 - Reports with net income; staff reports gated until pickup day is closed
 - Printable day/week/month sales by branch
 
@@ -61,3 +62,6 @@ Then:
    - `VITE_STAFF_EMAIL_DOMAIN=papersandpetals.ph` (optional)
 
 Full checklist: `docs/HANDOVER.md`
+
+After applying the existing Supabase migrations, apply
+`supabase/scope_flower_staff_expenses_by_branch.sql` to enforce branch-scoped staff expense access in production.

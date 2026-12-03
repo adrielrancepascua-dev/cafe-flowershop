@@ -24,6 +24,7 @@ Use this before collecting the ₱30k balance. Run on the **production** deploy 
 - [ ] `supabase/add_flower_transfer_billing.sql` applied (admin-only transfer cost + paid/unpaid tracking)
 - [ ] `supabase/add_flower_order_content_edit_policy.sql` applied (one staff edit until 6 PM on order day)
 - [ ] `supabase/add_flower_expense_payment_mode.sql` applied (cash vs GCash on staff expenses)
+- [ ] `supabase/scope_flower_staff_expenses_by_branch.sql` applied after the other migrations (staff can access expenses for their branch only; admins/co-admins retain all-branch access)
 - [ ] `supabase/add_flower_daily_inventory.sql` applied (daily flower + gift item counts; report lock)
 - [ ] `supabase/add_inventory_movement_actor.sql` applied (who did stock in/out on each movement; tap a color for its daily log)
 - [ ] Optional: run `supabase/verify_production_readiness.sql` — all checks pass
@@ -89,6 +90,7 @@ Pick a test day with 2+ orders (or create them for today).
 
 - [ ] Staff adds an expense on Device A — choose **Cash** or **GCash** payment mode
 - [ ] Admin sees it on Device B under Expenses with paid-via label
+- [ ] Staff in each branch can see expense entries for their own branch, but not Dagupan/San Carlos/Urdaneta entries from other branches
 - [ ] Reports **Cash on hand** = cash sales − cash expenses only (GCash expenses listed separately)
 - [ ] Admin adds supplier cost; net income on Reports matches: sales − staff expenses − supplier costs
 - [ ] Printable day/week/month report totals match Reports page

@@ -6,10 +6,43 @@ alter table public.flower_profiles
   add column if not exists onboarding_completed boolean not null default true,
   add column if not exists is_active boolean not null default true;
 
+create or replace function public.flower_current_branch_id()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select branch_id from public.flower_profiles where id = auth.uid();
+$$;
+
+revoke all on function public.flower_current_branch_id() from public;
+grant execute on function public.flower_current_branch_id() to authenticated;
+
 -- Existing accounts are already set up
 update public.flower_profiles
 set onboarding_completed = true
 where onboarding_completed is distinct from true;
+
+-- Staff can only access expense entries assigned to their own branch.
+drop policy if exists "flower_staff_expenses_access" on public.flower_staff_expenses;
+create policy "flower_staff_expenses_access"
+  on public.flower_staff_expenses for all
+  to authenticated
+  using (
+    public.flower_current_role() in ('admin', 'co_admin')
+    or (
+      public.flower_current_role() = 'staff'
+      and branch_id = public.flower_current_branch_id()
+    )
+  )
+  with check (
+    public.flower_current_role() in ('admin', 'co_admin')
+    or (
+      public.flower_current_role() = 'staff'
+      and branch_id = public.flower_current_branch_id()
+    )
+  );
 
 create policy "flower_profiles_update_own"
   on public.flower_profiles for update

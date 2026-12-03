@@ -5,10 +5,23 @@ alter table public.flower_staff_expenses
   add column if not exists payment_mode text not null default 'cash'
     check (payment_mode in ('cash', 'gcash'));
 
--- Ensure co-admin can read/write expenses (safe to re-run).
+-- Owner admins and co-admins can access all expenses; staff are limited to
+-- expense rows for their assigned branch.
 drop policy if exists "flower_staff_expenses_access" on public.flower_staff_expenses;
 create policy "flower_staff_expenses_access"
   on public.flower_staff_expenses for all
   to authenticated
-  using (public.flower_current_role() in ('staff', 'admin', 'co_admin'))
-  with check (public.flower_current_role() in ('staff', 'admin', 'co_admin'));
+  using (
+    public.flower_current_role() in ('admin', 'co_admin')
+    or (
+      public.flower_current_role() = 'staff'
+      and branch_id = public.flower_current_branch_id()
+    )
+  )
+  with check (
+    public.flower_current_role() in ('admin', 'co_admin')
+    or (
+      public.flower_current_role() = 'staff'
+      and branch_id = public.flower_current_branch_id()
+    )
+  );

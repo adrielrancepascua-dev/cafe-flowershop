@@ -186,8 +186,15 @@ function mapSupplierCost(
 }
 
 export async function listFlowerStaffExpensesSupabase(
-  staffId?: string,
+  options?: {
+    staffId?: string;
+    branchId?: string | null;
+  },
 ): Promise<FlowerStaffExpense[]> {
+  if (options?.branchId === null) {
+    return [];
+  }
+
   const supabase = await requireAuthenticatedSupabaseClient();
   const branchMap = await getBranchNameMap();
 
@@ -196,8 +203,12 @@ export async function listFlowerStaffExpensesSupabase(
     .select('*')
     .order('expense_date', { ascending: false });
 
-  if (staffId) {
-    query = query.eq('staff_id', staffId);
+  if (options?.staffId) {
+    query = query.eq('staff_id', options.staffId);
+  }
+
+  if (options?.branchId) {
+    query = query.eq('branch_id', options.branchId);
   }
 
   const { data, error } = await query;

@@ -21,6 +21,9 @@ insert into public.flower_branches (id, name, is_active) values
   ('branch-urdaneta', 'Urdaneta', true)
 on conflict (id) do update set name = excluded.name;
 
+alter table public.flower_profiles
+  add column if not exists branch_id text references public.flower_branches(id);
+
 create table if not exists public.flower_products (
   id text primary key,
   name text not null,
@@ -127,6 +130,19 @@ as $$
   select role from public.flower_profiles where id = auth.uid();
 $$;
 
+create or replace function public.flower_current_branch_id()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select branch_id from public.flower_profiles where id = auth.uid();
+$$;
+
+revoke all on function public.flower_current_branch_id() from public;
+grant execute on function public.flower_current_branch_id() to authenticated;
+
 -- Profiles: users read their own row; admins read all profiles
 create policy "flower_profiles_select_own"
   on public.flower_profiles for select
@@ -177,8 +193,20 @@ create policy "flower_inventory_movements_access"
 create policy "flower_staff_expenses_access"
   on public.flower_staff_expenses for all
   to authenticated
-  using (public.flower_current_role() in ('staff', 'admin'))
-  with check (public.flower_current_role() in ('staff', 'admin'));
+  using (
+    public.flower_current_role() in ('admin', 'co_admin')
+    or (
+      public.flower_current_role() = 'staff'
+      and branch_id = public.flower_current_branch_id()
+    )
+  )
+  with check (
+    public.flower_current_role() in ('admin', 'co_admin')
+    or (
+      public.flower_current_role() = 'staff'
+      and branch_id = public.flower_current_branch_id()
+    )
+  );
 
 create policy "flower_supplier_costs_access"
   on public.flower_supplier_costs for all

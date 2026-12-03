@@ -77,9 +77,26 @@ function getBranchName(branchId: string): string {
   return FLOWER_BRANCHES_MOCK.find((branch) => branch.id === branchId)?.name ?? branchId;
 }
 
-export async function listFlowerStaffExpensesLocal(staffId?: string): Promise<FlowerStaffExpense[]> {
+export async function listFlowerStaffExpensesLocal(options?: {
+  staffId?: string;
+  branchId?: string | null;
+}): Promise<FlowerStaffExpense[]> {
+  if (options?.branchId === null) {
+    return [];
+  }
+
   const expenses = readExpenses();
-  const filtered = staffId ? expenses.filter((expense) => expense.staff_id === staffId) : expenses;
+  const filtered = expenses.filter((expense) => {
+    if (options?.staffId && expense.staff_id !== options.staffId) {
+      return false;
+    }
+
+    if (options?.branchId && expense.branch_id !== options.branchId) {
+      return false;
+    }
+
+    return true;
+  });
   return filtered.sort(
     (a, b) => new Date(b.expense_date).getTime() - new Date(a.expense_date).getTime(),
   );

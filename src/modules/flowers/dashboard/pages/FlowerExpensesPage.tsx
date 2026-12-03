@@ -162,7 +162,7 @@ export default function FlowerExpensesPage() {
   async function loadData() {
     try {
       const [expenseList, branchList] = await Promise.all([
-        listFlowerStaffExpenses(isAdmin ? undefined : user?.id),
+        listFlowerStaffExpenses(isAdmin ? undefined : { branchId: staffBranchId }),
         listFlowerBranches(),
       ]);
       setExpenses(expenseList);
@@ -316,11 +316,11 @@ export default function FlowerExpensesPage() {
       <div className="print:hidden">
       <FlowerPageHeader
         label="Expenses"
-        title={isAdmin ? 'All Staff Expenses' : 'My Expenses'}
+        title={isAdmin ? 'All Staff Expenses' : 'Branch Expenses'}
         description={
           isAdmin
             ? 'Staff log expenses here. Admins can edit or remove incorrect entries.'
-            : 'Daily view only — pick a date, log expenses for that day, and print/send just that day\'s list.'
+            : 'Daily view only — see expenses logged by your branch, add expenses for that day, and print/send the list.'
         }
       />
 
