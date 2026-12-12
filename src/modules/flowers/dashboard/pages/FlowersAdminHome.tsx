@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { CalendarDays, ClipboardCheck, ClipboardList, Package, Receipt, ShoppingBag, Sprout, BarChart3 } from 'lucide-react';
+import { CalendarDays, ClipboardCheck, ClipboardList, Globe, Package, Receipt, ShoppingBag, Sprout, BarChart3 } from 'lucide-react';
 import { isFlowerDemoMode } from '../../../../app/app-mode';
 import { isSupabaseConfigured } from '../../../../lib/supabase/client';
 import { useFlowerAuth } from '../../../../lib/auth/FlowerAuthContext';
@@ -23,6 +23,7 @@ function getSystemModeLabel(): string {
 
 const STAFF_LINKS = [
   { label: 'Orders', to: '/dashboard/flowers/orders', icon: CalendarDays, description: 'Calendar & list order entry' },
+  { label: 'Online orders', to: '/dashboard/flowers/online-orders', icon: Globe, description: 'Confirm website pre-orders & check payments' },
   { label: 'Inventory', to: '/dashboard/flowers/inventory', icon: Package, description: 'View branch stock levels' },
   { label: 'Daily count', to: '/dashboard/flowers/daily-count', icon: ClipboardCheck, description: 'Submit today’s flower + gift item count' },
   { label: 'My Expenses', to: '/dashboard/flowers/expenses', icon: Receipt, description: 'Log your daily expenses' },

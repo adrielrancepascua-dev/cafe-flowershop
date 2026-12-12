@@ -1,10 +1,11 @@
 import { NavLink } from 'react-router-dom';
-import { BarChart3, CalendarDays, ClipboardCheck, ClipboardList, Home, Package, Receipt, Sprout, Users } from 'lucide-react';
+import { BarChart3, CalendarDays, ClipboardCheck, ClipboardList, Globe, Home, Package, Receipt, Sprout, Users } from 'lucide-react';
 import { useFlowerAuth } from '../../../../lib/auth/FlowerAuthContext';
 import FlowerBrandLogo from './FlowerBrandLogo';
 const BASE_LINKS = [
   { label: 'Home', to: '/dashboard/flowers', icon: Home, end: true, adminOnly: false },
   { label: 'Orders', to: '/dashboard/flowers/orders', icon: CalendarDays, end: false, adminOnly: false },
+  { label: 'Online', to: '/dashboard/flowers/online-orders', icon: Globe, end: false, adminOnly: false },
   { label: 'Inventory', to: '/dashboard/flowers/inventory', icon: Package, end: false, adminOnly: false },
   { label: 'Count', to: '/dashboard/flowers/daily-count', icon: ClipboardCheck, end: false, adminOnly: false },
   { label: 'Expenses', to: '/dashboard/flowers/expenses', icon: Receipt, end: false, adminOnly: false },
@@ -23,9 +24,9 @@ export default function FlowerMobileNav() {
       className="fixed inset-x-0 bottom-0 z-50 border-t border-brand-muted/50 bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur-md lg:hidden"
       aria-label="Mobile navigation"
     >
-      <ul className="mx-auto flex max-w-lg items-stretch justify-around">
+      <ul className="mx-auto flex max-w-lg items-stretch justify-around overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {links.map((link) => (
-          <li key={link.to} className="flex-1">
+          <li key={link.to} className="min-w-[56px] flex-1">
             <NavLink
               to={link.to}
               end={link.end}

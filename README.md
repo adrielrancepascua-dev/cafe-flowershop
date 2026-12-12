@@ -65,3 +65,37 @@ Full checklist: `docs/HANDOVER.md`
 
 After applying the existing Supabase migrations, apply
 `supabase/scope_flower_staff_expenses_by_branch.sql` to enforce branch-scoped staff expense access in production.
+
+## Online orders (customer website)
+
+The customer ordering site lives in a separate repo (`papers-and-petals-shop`) and
+shares this Supabase project. Staff handle website pre-orders under **Online orders**
+(`/dashboard/flowers/online-orders`):
+
+- **To confirm** — check the order (and the delivery pin), set the delivery fee, confirm. The customer is emailed the payment details. Target: within 12 hours.
+- **Check payment** — compare the uploaded screenshot with the account, then *Verify* or *Reject* (with a reason). Verifying creates a regular order in the Orders calendar (no flower lines yet — add them when assembling so stock stays right).
+- **Paid** — *Mark out for delivery* emails the customer.
+- Unpaid orders expire automatically after the payment window; staff can re-open them.
+- Staff only see their branch. Admins see all branches and can change the website settings (ordering on/off, cutoff, dates, daily cap, downpayment %, payment window).
+
+Setup:
+
+1. Run `supabase/add_online_orders.sql` in the Supabase SQL editor (after the migrations above). Re-running is safe.
+2. Add these Vercel server env vars (in addition to `SUPABASE_SERVICE_ROLE_KEY`):
+   - `ONLINE_SHOP_URL` — e.g. `https://order.papersandpetals.ph` (used for links and the logo in emails)
+   - `RESEND_API_KEY` **or** `BREVO_API_KEY` — email provider
+   - `ONLINE_ORDER_EMAIL_FROM` — e.g. `Papers & Petals <orders@papersandpetals.ph>` (the domain must be verified with the provider)
+   - `ONLINE_ORDER_REPLY_TO` — optional, e.g. the shop's Gmail
+
+If no email provider is set, actions still work; the screen tells staff the email was not sent.
+
+## Maintenance
+
+Free up storage by removing photos from finished orders scheduled before November (dry run by default):
+
+```bash
+node --env-file=.env scripts/cleanup-old-order-photos.mjs           # report only
+node --env-file=.env scripts/cleanup-old-order-photos.mjs --apply   # delete
+```
+
+Add `--keep-payment-proofs` to keep downpayment/balance screenshots, or `--before=2026-10-01` for another cutoff.

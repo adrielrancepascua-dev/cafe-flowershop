@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useFlowerAuth } from '../../../lib/auth/FlowerAuthContext';
 import { formatFlowerRoleLabel } from '../../flowers/shared/types/auth';
@@ -10,6 +10,7 @@ import { applyFlowerPrintSettings, readFlowerPrintSettings } from '../../flowers
 const FLOWER_LINKS = [
   { label: 'Home', to: '/dashboard/flowers' },
   { label: 'Orders', to: '/dashboard/flowers/orders' },
+  { label: 'Online orders', to: '/dashboard/flowers/online-orders' },
   { label: 'Inventory', to: '/dashboard/flowers/inventory' },
   { label: 'Daily count', to: '/dashboard/flowers/daily-count' },
   { label: 'Expenses', to: '/dashboard/flowers/expenses' },
@@ -72,7 +73,17 @@ export default function DashboardLayout() {
 
         <main className="flower-card min-h-[60vh] min-w-0 overflow-x-hidden p-4 pb-24 sm:p-6 lg:mb-0 lg:pb-6">
           <DemoModeBanner />
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="space-y-3" aria-busy="true" aria-label="Loading">
+                <div className="h-6 w-40 animate-pulse rounded-lg bg-brand-beige/70" />
+                <div className="h-32 animate-pulse rounded-2xl bg-brand-beige/40" />
+                <div className="h-32 animate-pulse rounded-2xl bg-brand-beige/40" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 
