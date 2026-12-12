@@ -65,3 +65,13 @@ Full checklist: `docs/HANDOVER.md`
 
 After applying the existing Supabase migrations, apply
 `supabase/scope_flower_staff_expenses_by_branch.sql` to enforce branch-scoped staff expense access in production.
+
+## Spoilage (admin / co-admin only)
+
+Wilted flowers are logged from **Orders → Spoilage** instead of a ₱1 GCash order. Each entry is a
+₱0 order with payment mode *Spoilage*: stock is deducted right away and the flower cost counts in
+COGS (the owner's report shows "incl. ₱X spoilage"), but nothing is added to sales, order counts or
+the supplier summary. Entries stay out of the orders calendar; remove one from the same screen to put
+the stems back into stock. Staff do not see the option, and the database rejects it from staff.
+
+Run `supabase/add_flower_spoilage_payment_mode.sql` once in the Supabase SQL editor before using it.

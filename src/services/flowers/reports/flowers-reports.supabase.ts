@@ -1,3 +1,4 @@
+import { isFlowerSpoilageOrder } from '../../../modules/flowers/shared/utils/flower-payment';
 import { getSupabaseClient } from '../../../lib/supabase/client';
 import { requireSupabaseAuthSession } from '../../../lib/auth/flower-auth.service';
 import type {
@@ -260,7 +261,7 @@ export async function getFlowerReportsSupabase(options: FlowerReportsOptions = {
   const monthlyByMonth = new Map(monthlySummary.map((row) => [row.month, row]));
 
   for (const order of orderRows) {
-    if (!isSalesIncluded(order.status)) {
+    if (!isSalesIncluded(order.status) || isFlowerSpoilageOrder(order)) {
       continue;
     }
 
@@ -298,7 +299,7 @@ export async function getFlowerReportsSupabase(options: FlowerReportsOptions = {
     })),
   }));
 
-  const advanceOrders = advanceOrderRows.map((order) => ({
+  const advanceOrders = advanceOrderRows.filter((order) => !isFlowerSpoilageOrder(order)).map((order) => ({
     order_id: order.id,
     branch_id: order.branch_id,
     branch_name: branchNameById.get(order.branch_id) ?? order.branch_id,

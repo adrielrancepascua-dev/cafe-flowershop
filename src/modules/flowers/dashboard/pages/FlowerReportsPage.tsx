@@ -39,6 +39,7 @@ function emptyReports(): FlowerReportsData {
       cash_on_hand: 0,
       supplier_costs: 0,
       cogs: 0,
+      spoilage_cost: 0,
       net_sales: 0,
       sales_by_payment: [],
       net_income: 0,
@@ -338,7 +339,15 @@ export default function FlowerReportsPage() {
             <MetricCard label="Total sales" value={PRICE_FORMATTER.format(reportsData.financial.total_sales)} />
             <MetricCard label="Expenses" value={PRICE_FORMATTER.format(reportsData.financial.staff_expenses)} />
             {canViewOwnerReportMetrics ? (
-              <MetricCard label="COGS" value={PRICE_FORMATTER.format(reportsData.financial.cogs)} />
+              <MetricCard
+                label="COGS"
+                value={PRICE_FORMATTER.format(reportsData.financial.cogs)}
+                hint={
+                  reportsData.financial.spoilage_cost > 0
+                    ? `incl. ${PRICE_FORMATTER.format(reportsData.financial.spoilage_cost)} spoilage`
+                    : undefined
+                }
+              />
             ) : null}
             {canViewOwnerReportMetrics || !isAdmin ? (
               <MetricCard
@@ -710,11 +719,22 @@ export default function FlowerReportsPage() {
   );
 }
 
-function MetricCard({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+function MetricCard({
+  label,
+  value,
+  accent = false,
+  hint,
+}: {
+  label: string;
+  value: string;
+  accent?: boolean;
+  hint?: string;
+}) {
   return (
     <div className={`min-w-0 rounded-2xl border p-3 sm:p-4 ${accent ? 'border-brand-brown bg-brand-brown text-white' : 'border-brand-muted/40 bg-white'}`}>
       <p className={`text-[10px] font-semibold uppercase tracking-wide sm:text-xs ${accent ? 'text-white/80' : 'text-brand-brown/60'}`}>{label}</p>
       <p className="mt-2 break-words font-serif text-base font-semibold leading-tight sm:text-xl">{value}</p>
+      {hint ? <p className={`mt-1 text-[11px] ${accent ? 'text-white/75' : 'text-brand-brown/60'}`}>{hint}</p> : null}
     </div>
   );
 }

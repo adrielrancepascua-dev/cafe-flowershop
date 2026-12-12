@@ -1,3 +1,4 @@
+import { isFlowerSpoilageOrder } from '../../../modules/flowers/shared/utils/flower-payment';
 import type {
   FlowerReportsData,
   FlowerReportsOptions,
@@ -82,7 +83,7 @@ export async function getFlowerReportsLocal(
   const advanceOrders = [];
 
   for (const order of orders) {
-    if (!isSalesIncluded(order.status)) {
+    if (!isSalesIncluded(order.status) || isFlowerSpoilageOrder(order)) {
       continue;
     }
 

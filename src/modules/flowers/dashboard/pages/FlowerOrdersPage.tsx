@@ -17,6 +17,8 @@ import type { FlowerOrder, FlowerPaymentMode } from '../../shared/types/flower-o
 import type { FlowerBranchOption } from '../../shared/types/flower-inventory';
 import type { FlowerProduct } from '../../shared/types/flower-product';
 import FlowerPageHeader from '../../shared/components/FlowerPageHeader';
+import FlowerSpoilageModal from '../components/FlowerSpoilageModal';
+import { isFlowerSpoilageOrder } from '../../shared/utils/flower-payment';
 import FlowerMobileCardList from '../../shared/components/FlowerMobileCardList';
 import { FlowerThermalDailyOrdersDocument } from '../../shared/components/FlowerThermalPrint';
 import FlowerOrderPrintControls from '../../shared/components/FlowerOrderPrintControls';
@@ -512,6 +514,9 @@ export default function FlowerOrdersPage() {
   });
   const [cursorMonth, setCursorMonth] = useState(() => new Date());
   const [orders, setOrders] = useState<FlowerOrder[]>([]);
+  // Spoilage write-offs live in flower_orders but are not customer orders: kept out of the calendar.
+  const [spoilageOrders, setSpoilageOrders] = useState<FlowerOrder[]>([]);
+  const [spoilageOpen, setSpoilageOpen] = useState(false);
   const [branches, setBranches] = useState<FlowerBranchOption[]>([]);
   const [products, setProducts] = useState<FlowerProduct[]>([]);
   const flowerProductIds = useMemo(() => buildFlowerProductIdSet(products), [products]);
@@ -571,7 +576,8 @@ export default function FlowerOrdersPage() {
         listFlowerBranches(),
         listFlowerProducts(),
       ]);
-      setOrders(orderList);
+      setOrders(orderList.filter((order) => !isFlowerSpoilageOrder(order)));
+      setSpoilageOrders(orderList.filter(isFlowerSpoilageOrder));
       setBranches(branchList);
       setProducts(productList);
     } finally {
@@ -851,7 +857,7 @@ export default function FlowerOrdersPage() {
         scheduledFrom: selectedDateKey,
         scheduledTo: selectedDateKey,
       });
-      pool = [...fresh].sort(
+      pool = fresh.filter((order) => !isFlowerSpoilageOrder(order)).sort(
         (left, right) =>
           new Date(left.scheduled_for).getTime() - new Date(right.scheduled_for).getTime(),
       );
@@ -925,9 +931,19 @@ export default function FlowerOrdersPage() {
           <span className="text-xs text-brand-brown/55">Updating…</span>
         ) : null}
 
+        {isAdmin && viewMode !== 'supplier' ? (
+          <button
+            type="button"
+            className="flower-btn-secondary ml-auto"
+            onClick={() => setSpoilageOpen(true)}
+          >
+            Spoilage
+          </button>
+        ) : null}
+
         <button
           type="button"
-          className="flower-btn-primary ml-auto"
+          className={`flower-btn-primary ${isAdmin && viewMode !== 'supplier' ? '' : 'ml-auto'}`}
           onClick={openNewOrderFromToolbar}
         >
           New order
@@ -1257,6 +1273,16 @@ export default function FlowerOrdersPage() {
         </div>
         </>
       )}
+
+      <FlowerSpoilageModal
+          open={spoilageOpen && isAdmin}
+          branches={branches}
+          products={products}
+          spoilageOrders={spoilageOrders}
+          defaultBranchId={branchFilter}
+          onClose={() => setSpoilageOpen(false)}
+          onSaved={() => void loadData()}
+        />
 
       {user ? (
         <FlowerOrderFormModal

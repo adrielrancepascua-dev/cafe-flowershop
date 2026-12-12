@@ -46,6 +46,12 @@ import {
   formatInventoryOverDeductRestoreNote,
 } from '../../../modules/flowers/shared/utils/flower-format';
 import { validateOrderInspoPhotoWithProducts } from './flowers-order-validation';
+import {
+  assertValidSpoilageInput,
+  buildSpoilageOrderFields,
+  spoilageItems,
+  type CreateFlowerSpoilageInput,
+} from '../../../modules/flowers/shared/utils/flower-spoilage';
 import { listFlowerStemsLocal } from '../products/flowers-products.local';
 
 const ORDERS_STORAGE_KEY = 'papers_petals_flower_orders_v2';
@@ -406,6 +412,31 @@ export async function createFlowerOrderLocal(input: CreateFlowerOrderInput): Pro
   const created = buildOrderFromInput(input, branch.name);
   const orders = readOrdersFromStorage();
   writeOrdersToStorage([created, ...orders]);
+
+  await claimAndDeductOrderLocal(created);
+  return readOrdersFromStorage().find((entry) => entry.id === created.id) ?? created;
+}
+
+export async function createFlowerSpoilageLocal(input: CreateFlowerSpoilageInput): Promise<FlowerOrder> {
+  if (!currentFlowerUserIsAdmin()) {
+    throw new Error('Only the admin and co-admin can log spoilage.');
+  }
+
+  assertValidSpoilageInput(input);
+  const branches = await listFlowerBranchesLocal();
+  const branch = branches.find((entry) => entry.id === input.branch_id);
+  if (!branch) {
+    throw new Error('Branch not found.');
+  }
+
+  const created: FlowerOrder = {
+    id: buildOrderId().replace('ORD-', 'PP-'),
+    branch_name: branch.name,
+    content_edited_at: null,
+    items: spoilageItems(input),
+    ...buildSpoilageOrderFields(input, new Date().toISOString()),
+  };
+  writeOrdersToStorage([created, ...readOrdersFromStorage()]);
 
   await claimAndDeductOrderLocal(created);
   return readOrdersFromStorage().find((entry) => entry.id === created.id) ?? created;

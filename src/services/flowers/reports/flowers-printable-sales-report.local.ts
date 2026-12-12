@@ -1,3 +1,4 @@
+import { isFlowerSpoilageOrder } from '../../../modules/flowers/shared/utils/flower-payment';
 import type {
   FlowerPrintableSalesBranchRow,
   FlowerPrintableSalesReport,
@@ -42,7 +43,11 @@ export async function getFlowerPrintableSalesReportLocal(options: {
     scopedBranches.map(async (branch) => {
       const branchOrders = orders
         .filter((order) => {
-          if (order.branch_id !== branch.id || !isSalesIncluded(order.status)) {
+          if (
+            order.branch_id !== branch.id ||
+            !isSalesIncluded(order.status) ||
+            isFlowerSpoilageOrder(order)
+          ) {
             return false;
           }
 
