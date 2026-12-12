@@ -19,6 +19,7 @@ import type { FlowerProduct } from '../../shared/types/flower-product';
 import FlowerPageHeader from '../../shared/components/FlowerPageHeader';
 import FlowerSpoilageModal from '../components/FlowerSpoilageModal';
 import { isFlowerSpoilageOrder } from '../../shared/utils/flower-payment';
+import { readPageSnapshot, writePageSnapshot } from '../../shared/utils/flower-page-cache';
 import FlowerMobileCardList from '../../shared/components/FlowerMobileCardList';
 import { FlowerThermalDailyOrdersDocument } from '../../shared/components/FlowerThermalPrint';
 import FlowerOrderPrintControls from '../../shared/components/FlowerOrderPrintControls';
@@ -497,6 +498,15 @@ function MobileDayOrdersSheet({
   );
 }
 
+const LIST_PAGE_SIZE = 50;
+
+type OrdersPageSnapshot = {
+  orders: FlowerOrder[];
+  spoilageOrders: FlowerOrder[];
+  branches: FlowerBranchOption[];
+  products: FlowerProduct[];
+};
+
 export default function FlowerOrdersPage() {
   const { user, isAdmin, isLoading: authLoading } = useFlowerAuth();
   const staffBranchId = !isAdmin ? user?.branch_id ?? null : null;
@@ -535,6 +545,13 @@ export default function FlowerOrdersPage() {
   const [deleteErrorMessage, setDeleteErrorMessage] = useState('');
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const loadRequestIdRef = useRef(0);
+  const [listLimit, setListLimit] = useState(LIST_PAGE_SIZE);
+  const visibleListOrders = useMemo(() => orders.slice(0, listLimit), [orders, listLimit]);
+
+  useEffect(() => {
+    setListLimit(LIST_PAGE_SIZE);
+  }, [branchFilter, viewMode]);
   const isFirstLoadRef = useRef(true);
 
   useEffect(() => {
@@ -560,9 +577,21 @@ export default function FlowerOrdersPage() {
   }, []);
 
   async function loadData() {
-    const isFirstLoad = isFirstLoadRef.current;
+    const requestId = ++loadRequestIdRef.current;
+    const snapshotKey = `orders:${branchFilter}`;
+    const snapshot = readPageSnapshot<OrdersPageSnapshot>(snapshotKey);
 
-    if (isFirstLoad) {
+    if (snapshot && isFirstLoadRef.current) {
+      // Show the last loaded data right away; fresh data replaces it below.
+      setOrders(snapshot.orders);
+      setSpoilageOrders(snapshot.spoilageOrders);
+      setBranches(snapshot.branches);
+      setProducts(snapshot.products);
+      setLoading(false);
+      isFirstLoadRef.current = false;
+    }
+
+    if (isFirstLoadRef.current) {
       setLoading(true);
     } else {
       setIsRefreshing(true);
@@ -576,14 +605,26 @@ export default function FlowerOrdersPage() {
         listFlowerBranches(),
         listFlowerProducts(),
       ]);
-      setOrders(orderList.filter((order) => !isFlowerSpoilageOrder(order)));
-      setSpoilageOrders(orderList.filter(isFlowerSpoilageOrder));
-      setBranches(branchList);
-      setProducts(productList);
+      const next: OrdersPageSnapshot = {
+        orders: orderList.filter((order) => !isFlowerSpoilageOrder(order)),
+        spoilageOrders: orderList.filter(isFlowerSpoilageOrder),
+        branches: branchList,
+        products: productList,
+      };
+      writePageSnapshot(snapshotKey, next);
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
+      setOrders(next.orders);
+      setSpoilageOrders(next.spoilageOrders);
+      setBranches(next.branches);
+      setProducts(next.products);
     } finally {
-      setLoading(false);
-      setIsRefreshing(false);
-      isFirstLoadRef.current = false;
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+        setIsRefreshing(false);
+        isFirstLoadRef.current = false;
+      }
     }
   }
 
@@ -1126,7 +1167,7 @@ export default function FlowerOrdersPage() {
         <>
           <div className="mt-5 md:hidden">
             <FlowerMobileCardList
-              items={orders}
+              items={visibleListOrders}
               emptyMessage="No orders yet. Tap New order to add one."
               getKey={(order) => order.id}
               renderCard={(order) => (
@@ -1197,7 +1238,7 @@ export default function FlowerOrdersPage() {
               </tr>
             </thead>
             <tbody>
-              {orders.map((order) => (
+              {visibleListOrders.map((order) => (
                 <tr
                   key={order.id}
                   className="group cursor-pointer border-t border-brand-muted/30 hover:bg-brand-beige/20"
@@ -1271,6 +1312,20 @@ export default function FlowerOrdersPage() {
             </tbody>
           </table>
         </div>
+          {orders.length > visibleListOrders.length ? (
+            <div className="mt-4 flex flex-col items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setListLimit((current) => current + LIST_PAGE_SIZE)}
+                className="flower-btn-secondary"
+              >
+                Show more orders
+              </button>
+              <p className="text-xs text-brand-brown/60">
+                Showing {visibleListOrders.length} of {orders.length}
+              </p>
+            </div>
+          ) : null}
         </>
       )}
 

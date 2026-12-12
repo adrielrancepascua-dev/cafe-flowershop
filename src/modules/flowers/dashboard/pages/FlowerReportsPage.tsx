@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { readPageSnapshot, writePageSnapshot } from '../../shared/utils/flower-page-cache';
 import { Link } from 'react-router-dom';
 import { listFlowerBranches } from '../../../../services/flowers/inventory';
 import { getFlowerReports, getStaffReportsAccess } from '../../../../services/flowers/reports';
@@ -47,6 +48,11 @@ function emptyReports(): FlowerReportsData {
   };
 }
 
+type ReportsPageSnapshot = {
+  data: FlowerReportsData;
+  supplierCosts: FlowerSupplierCost[];
+};
+
 export default function FlowerReportsPage() {
   const { user, isAdmin, canViewOwnerReportMetrics } = useFlowerAuth();
   const [reportsData, setReportsData] = useState<FlowerReportsData>(emptyReports());
@@ -54,6 +60,7 @@ export default function FlowerReportsPage() {
   const [branchFilter, setBranchFilter] = useState('all');
   const [reportDate, setReportDate] = useState(toDateKey(new Date()));
   const [loading, setLoading] = useState(true);
+  const loadRequestIdRef = useRef(0);
   const [blockedMessage, setBlockedMessage] = useState('');
   const [showDailyCountLink, setShowDailyCountLink] = useState(false);
   const [showOrdersLink, setShowOrdersLink] = useState(false);
@@ -81,23 +88,26 @@ export default function FlowerReportsPage() {
       : branchFilter
     : staffBranchId ?? undefined;
 
-  async function loadSupplierCosts() {
-    if (!isAdmin) {
-      return;
-    }
-
-    setSupplierCosts(await listFlowerSupplierCosts());
-  }
-
   async function loadReports() {
     if (!user) {
       return;
     }
 
-    setLoading(true);
+    const requestId = ++loadRequestIdRef.current;
+    // Owner/co-admin only: staff reports have access checks that must run first.
+    const snapshotKey = isAdmin ? `reports:${branchFilter}:${effectiveReportDate}` : null;
+    const snapshot = snapshotKey ? readPageSnapshot<ReportsPageSnapshot>(snapshotKey) : undefined;
+
     setBlockedMessage('');
     setShowDailyCountLink(false);
     setShowOrdersLink(false);
+    if (snapshot) {
+      setReportsData(snapshot.data);
+      setSupplierCosts(snapshot.supplierCosts);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
 
     try {
       if (!isAdmin) {
@@ -138,20 +148,35 @@ export default function FlowerReportsPage() {
         }
       }
 
-      const data = await getFlowerReports({
-        branchId: effectiveBranchFilter,
-        reportDate: effectiveReportDate,
-        dailyDays: isAdmin ? undefined : 1,
-        monthlyMonths: isAdmin ? undefined : 0,
-        advanceLimit: isAdmin ? undefined : 0,
-        audience: isAdmin ? 'admin' : 'staff',
-      });
+      const [data, costs] = await Promise.all([
+        getFlowerReports({
+          branchId: effectiveBranchFilter,
+          reportDate: effectiveReportDate,
+          dailyDays: isAdmin ? undefined : 1,
+          monthlyMonths: isAdmin ? undefined : 0,
+          advanceLimit: isAdmin ? undefined : 0,
+          audience: isAdmin ? 'admin' : 'staff',
+        }),
+        isAdmin ? listFlowerSupplierCosts() : Promise.resolve(null),
+      ]);
+      if (snapshotKey && costs) {
+        writePageSnapshot<ReportsPageSnapshot>(snapshotKey, { data, supplierCosts: costs });
+      }
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
       setReportsData(data);
-      await loadSupplierCosts();
+      if (costs) {
+        setSupplierCosts(costs);
+      }
     } catch (error) {
-      setBlockedMessage(error instanceof Error ? error.message : 'Failed to load reports.');
+      if (requestId === loadRequestIdRef.current) {
+        setBlockedMessage(error instanceof Error ? error.message : 'Failed to load reports.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }
 

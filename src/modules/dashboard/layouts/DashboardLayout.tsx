@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useFlowerAuth } from '../../../lib/auth/FlowerAuthContext';
 import { formatFlowerRoleLabel } from '../../flowers/shared/types/auth';
@@ -25,6 +25,21 @@ export default function DashboardLayout() {
 
   useEffect(() => {
     applyFlowerPrintSettings(readFlowerPrintSettings());
+  }, []);
+
+  // Pages load on demand; warm the two busiest ones once the browser is idle so taps feel instant.
+  useEffect(() => {
+    const warm = () => {
+      void import('../../flowers/dashboard/pages/FlowerOrdersPage');
+      void import('../../flowers/dashboard/pages/FlowerReportsPage');
+    };
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    if (idle) {
+      idle(warm);
+      return;
+    }
+    const timer = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (
@@ -72,7 +87,17 @@ export default function DashboardLayout() {
 
         <main className="flower-card min-h-[60vh] min-w-0 overflow-x-hidden p-4 pb-24 sm:p-6 lg:mb-0 lg:pb-6">
           <DemoModeBanner />
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="space-y-3" aria-busy="true" aria-label="Loading">
+                <div className="h-6 w-40 animate-pulse rounded-lg bg-brand-beige/70" />
+                <div className="h-32 animate-pulse rounded-2xl bg-brand-beige/40" />
+                <div className="h-32 animate-pulse rounded-2xl bg-brand-beige/40" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

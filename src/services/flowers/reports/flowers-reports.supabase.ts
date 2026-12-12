@@ -72,6 +72,16 @@ const REPORT_ORDER_SELECT = `
   )
 `;
 
+/** Light columns for the multi-month sales totals; flower lines are only needed for the report day. */
+const REPORT_TOTALS_SELECT = `
+  id,
+  branch_id,
+  scheduled_for,
+  status,
+  total_amount,
+  payment_mode
+`;
+
 /** Statuses that count toward sales totals (matches isFlowerReportSalesIncluded). */
 const REPORT_SALES_STATUSES: FlowerOrderStatus[] = ['completed', 'picked_up', 'delivered'];
 
@@ -151,15 +161,15 @@ async function listSalesOrdersForReportsPaged(
     branchId?: string;
     scheduledFromIso: string;
     scheduledToIso: string;
+    select?: string;
   },
 ): Promise<ReportOrderRow[]> {
-  const rows: ReportOrderRow[] = [];
-  let offset = 0;
+  const select = options.select ?? REPORT_ORDER_SELECT;
 
-  for (;;) {
+  function buildPageQuery(offset: number, withCount: boolean) {
     let query = supabase
       .from('flower_orders')
-      .select(REPORT_ORDER_SELECT)
+      .select(select, withCount ? { count: 'exact' } : undefined)
       .in('status', REPORT_SALES_STATUSES)
       .gte('scheduled_for', options.scheduledFromIso)
       .lte('scheduled_for', options.scheduledToIso)
@@ -171,19 +181,46 @@ async function listSalesOrdersForReportsPaged(
       query = query.eq('branch_id', options.branchId);
     }
 
-    const { data, error } = await query;
+    return query;
+  }
 
-    if (error) {
-      throw error;
+  const first = await buildPageQuery(0, true);
+  if (first.error) {
+    throw first.error;
+  }
+
+  const rows: ReportOrderRow[] = [...((first.data as unknown as ReportOrderRow[] | null) ?? [])];
+  if (rows.length < REPORT_ORDERS_PAGE_SIZE) {
+    return rows;
+  }
+
+  // Fetch the remaining pages at the same time instead of one after another.
+  const total = first.count ?? 0;
+  const offsets: number[] = [];
+  for (let offset = REPORT_ORDERS_PAGE_SIZE; offset < total; offset += REPORT_ORDERS_PAGE_SIZE) {
+    offsets.push(offset);
+  }
+  const pages = await Promise.all(offsets.map((offset) => buildPageQuery(offset, false)));
+  for (const page of pages) {
+    if (page.error) {
+      throw page.error;
     }
+    rows.push(...((page.data as unknown as ReportOrderRow[] | null) ?? []));
+  }
 
-    const page = (data as ReportOrderRow[] | null) ?? [];
-    rows.push(...page);
-
-    if (page.length < REPORT_ORDERS_PAGE_SIZE) {
-      break;
+  // If rows were added while paging, keep reading until a short page, like before.
+  let offset = REPORT_ORDERS_PAGE_SIZE * (offsets.length + 1);
+  let lastPageLength = pages.length > 0
+    ? ((pages[pages.length - 1].data as unknown[] | null) ?? []).length
+    : rows.length;
+  while (lastPageLength >= REPORT_ORDERS_PAGE_SIZE) {
+    const page = await buildPageQuery(offset, false);
+    if (page.error) {
+      throw page.error;
     }
-
+    const data = (page.data as unknown as ReportOrderRow[] | null) ?? [];
+    rows.push(...data);
+    lastPageLength = data.length;
     offset += REPORT_ORDERS_PAGE_SIZE;
   }
 
@@ -235,17 +272,59 @@ export async function getFlowerReportsSupabase(options: FlowerReportsOptions = {
   const { startIso: scheduledFromIso } = getLocalDayBoundsIso(startDateKey);
   const { endIso: scheduledToIso } = getLocalDayBoundsIso(endDateKey);
 
-  const [orderRows, advanceOrderRows, branchesResult] = await Promise.all([
+  const { startIso: reportDayFromIso, endIso: reportDayToIso } = getLocalDayBoundsIso(reportDate);
+
+  // Everything below only reads; all of it runs at once.
+  const [
+    orderRows,
+    reportDayRows,
+    advanceOrderRows,
+    branchesResult,
+    staffExpenses,
+    staffExpensesCash,
+    staffExpensesGcash,
+    supplierCosts,
+    products,
+  ] = await Promise.all([
     listSalesOrdersForReportsPaged(supabase, {
       branchId: options.branchId,
       scheduledFromIso,
       scheduledToIso,
+      select: REPORT_TOTALS_SELECT,
+    }),
+    listSalesOrdersForReportsPaged(supabase, {
+      branchId: options.branchId,
+      scheduledFromIso: reportDayFromIso,
+      scheduledToIso: reportDayToIso,
     }),
     listAdvanceOrdersForReports(supabase, {
       branchId: options.branchId,
       advanceLimit,
     }),
     supabase.from('flower_branches').select('id, name'),
+    sumStaffExpensesForPeriodSupabase({
+      branchId: options.branchId,
+      fromDate: reportDate,
+      toDate: reportDate,
+    }),
+    sumStaffExpensesForPeriodSupabase({
+      branchId: options.branchId,
+      fromDate: reportDate,
+      toDate: reportDate,
+      paymentMode: 'cash',
+    }),
+    sumStaffExpensesForPeriodSupabase({
+      branchId: options.branchId,
+      fromDate: reportDate,
+      toDate: reportDate,
+      paymentMode: 'gcash',
+    }),
+    sumSupplierCostsForPeriodSupabase({
+      branchId: options.branchId,
+      fromDate: reportDate,
+      toDate: reportDate,
+    }),
+    listFlowerProductsSupabase(),
   ]);
 
   if (branchesResult.error) {
@@ -281,7 +360,7 @@ export async function getFlowerReportsSupabase(options: FlowerReportsOptions = {
     }
   }
 
-  const reportOrders = orderRows.map((order) => ({
+  const reportOrders = reportDayRows.map((order) => ({
     branch_id: order.branch_id,
     branch_name: branchNameById.get(order.branch_id) ?? order.branch_id,
     scheduled_for: order.scheduled_for,
@@ -310,33 +389,6 @@ export async function getFlowerReportsSupabase(options: FlowerReportsOptions = {
     total_amount: Number(order.total_amount),
     item_count: (order.flower_order_items ?? []).length,
   }));
-
-  const [staffExpenses, staffExpensesCash, staffExpensesGcash, supplierCosts, products] =
-    await Promise.all([
-    sumStaffExpensesForPeriodSupabase({
-      branchId: options.branchId,
-      fromDate: reportDate,
-      toDate: reportDate,
-    }),
-    sumStaffExpensesForPeriodSupabase({
-      branchId: options.branchId,
-      fromDate: reportDate,
-      toDate: reportDate,
-      paymentMode: 'cash',
-    }),
-    sumStaffExpensesForPeriodSupabase({
-      branchId: options.branchId,
-      fromDate: reportDate,
-      toDate: reportDate,
-      paymentMode: 'gcash',
-    }),
-    sumSupplierCostsForPeriodSupabase({
-      branchId: options.branchId,
-      fromDate: reportDate,
-      toDate: reportDate,
-    }),
-    listFlowerProductsSupabase(),
-  ]);
 
   const unitCostByProductId = new Map(products.map((product) => [product.id, product.unit_cost]));
 
