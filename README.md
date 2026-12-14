@@ -84,8 +84,9 @@ Setup:
 2. Add these Vercel server env vars (in addition to `SUPABASE_SERVICE_ROLE_KEY`):
    - `ONLINE_SHOP_URL` — e.g. `https://order.papersandpetals.ph` (used for links and the logo in emails)
    - `RESEND_API_KEY` **or** `BREVO_API_KEY` — email provider
-   - `ONLINE_ORDER_EMAIL_FROM` — e.g. `Papers & Petals <orders@papersandpetals.ph>` (the domain must be verified with the provider)
-   - `ONLINE_ORDER_REPLY_TO` — optional, e.g. the shop's Gmail
+   - `ONLINE_ORDER_EMAIL_FROM` — e.g. `Papers & Petals <no-reply@papersandpetals.ph>` (the domain must be verified with the provider)
+   - `ONLINE_ORDER_REPLY_TO` — leave empty. The shop wants no-reply emails; every email tells customers to message the Facebook page or Instagram instead.
+   - `ONLINE_ORDER_FACEBOOK_URL`, `ONLINE_ORDER_INSTAGRAM_URL` — optional; default to the shop's pages
 
 If no email provider is set, actions still work; the screen tells staff the email was not sent.
 

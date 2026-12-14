@@ -4,6 +4,10 @@
  * Sender:  ONLINE_ORDER_EMAIL_FROM, e.g. "Papers & Petals <orders@papersandpetals.ph>"
  *          (must be a verified domain on the provider; never a personal Gmail).
  * Links:   ONLINE_SHOP_URL, e.g. https://order.papersandpetals.ph
+ *
+ * These are no-reply emails: replies are not read. Every email points
+ * customers to the shop's Facebook page or Instagram for questions
+ * (ONLINE_ORDER_FACEBOOK_URL / ONLINE_ORDER_INSTAGRAM_URL override the links).
  */
 
 const MAROON = '#8d1a21';
@@ -44,6 +48,27 @@ function formatDateTime(iso) {
     minute: '2-digit',
     timeZone: 'Asia/Manila',
   });
+}
+
+const NO_REPLY_NOTE = 'This is an automated email — replies to it are not read.';
+
+function socialLinks() {
+  return {
+    facebook: process.env.ONLINE_ORDER_FACEBOOK_URL || 'https://www.facebook.com/share/1BZWfZeYod/',
+    instagram: process.env.ONLINE_ORDER_INSTAGRAM_URL || 'https://www.instagram.com/papersandpetalsph',
+  };
+}
+
+function contactHtml() {
+  const { facebook, instagram } = socialLinks();
+  const link = (href, label) =>
+    `<a href="${escapeHtml(href)}" style="color:${MAROON};font-weight:bold;text-decoration:underline;">${label}</a>`;
+  return `Questions? Message us on ${link(facebook, 'Facebook')} or ${link(instagram, 'Instagram')}.`;
+}
+
+function contactText() {
+  const { facebook, instagram } = socialLinks();
+  return `${NO_REPLY_NOTE}\nQuestions? Message us on Facebook (${facebook}) or Instagram (${instagram}).`;
 }
 
 export function shopBaseUrl() {
@@ -97,7 +122,11 @@ function layout({ preheader, eyebrow, title, intro, rows, button, footnote }) {
       </td></tr>`
           : ''
       }
-      <tr><td style="padding:16px 28px 30px;font:12px/1.6 Helvetica,Arial,sans-serif;color:${MUTED};">${footnote}</td></tr>
+      <tr><td style="padding:16px 28px 0;font:12px/1.6 Helvetica,Arial,sans-serif;color:${MUTED};">${footnote}</td></tr>
+      <tr><td style="padding:16px 28px 28px;">
+        <div style="border-top:1px solid ${LINE};padding-top:16px;font:13px/1.6 Helvetica,Arial,sans-serif;color:${INK};">${contactHtml()}</div>
+        <div style="margin-top:6px;font:11px/1.6 Helvetica,Arial,sans-serif;color:${MUTED};">${NO_REPLY_NOTE}</div>
+      </td></tr>
     </table>
     <div style="padding:18px;font:11px/1.6 Helvetica,Arial,sans-serif;color:${MUTED};">Papers &amp; Petals · Dagupan · San Carlos · Urdaneta</div>
   </td></tr>
@@ -106,7 +135,7 @@ function layout({ preheader, eyebrow, title, intro, rows, button, footnote }) {
 }
 
 function textVersion(title, rows, link, extra = '') {
-  return [title, '', ...rows.map(([label, value]) => `${label}: ${value}`), '', extra, link ? `Your order: ${link}` : '']
+  return [title, '', ...rows.map(([label, value]) => `${label}: ${value}`), '', extra, link ? `Your order: ${link}` : '', '', contactText()]
     .filter((line) => line !== undefined)
     .join('\n');
 }
@@ -135,7 +164,7 @@ export function buildOrderEmail(kind, order) {
         intro: `To secure your bouquet, pay the downpayment using the QR on your order page and upload your screenshot there.`,
         rows,
         button: { href: link, label: 'Pay & upload screenshot' },
-        footnote: `If we don't receive your downpayment by the deadline, the order expires and the slot is released. Reply to this email if you need help.`,
+        footnote: `If we don't receive your downpayment by the deadline, the order expires and the slot is released.`,
       }),
       text: textVersion('Your Papers & Petals order is confirmed.', rows, link, 'Pay the downpayment on your order page and upload your screenshot.'),
     };
@@ -156,7 +185,7 @@ export function buildOrderEmail(kind, order) {
         intro: escapeHtml(order.payment_reject_reason || 'Please upload a clearer screenshot that shows the reference number.'),
         rows,
         button: { href: link, label: 'Upload a new screenshot' },
-        footnote: 'Reply to this email if you think this is a mistake.',
+        footnote: 'If you think this is a mistake, message us and we will sort it out.',
       }),
       text: textVersion('Please re-upload your payment screenshot.', rows, link, order.payment_reject_reason),
     };
@@ -216,6 +245,7 @@ function parseSender(from) {
 /** Returns { sent: boolean, error?: string }. Never throws — a failed email must not undo a status change. */
 export async function sendOrderEmail(kind, order) {
   const from = process.env.ONLINE_ORDER_EMAIL_FROM;
+  // No-reply by default; set ONLINE_ORDER_REPLY_TO only if the shop later wants replies.
   const replyTo = process.env.ONLINE_ORDER_REPLY_TO || undefined;
   if (!from || !shopBaseUrl()) {
     return { sent: false, error: 'Email is not configured (ONLINE_ORDER_EMAIL_FROM / ONLINE_SHOP_URL).' };
