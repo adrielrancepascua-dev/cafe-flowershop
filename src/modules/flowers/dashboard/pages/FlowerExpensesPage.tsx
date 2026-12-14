@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createFlowerStaffExpense,
   deleteFlowerStaffExpense,
@@ -73,6 +73,9 @@ function ExpensePaymentModeField({
 export default function FlowerExpensesPage() {
   const { user, isAdmin } = useFlowerAuth();
   const [expenses, setExpenses] = useState<FlowerStaffExpense[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  // Ref guard: a fast double tap fires submit twice before React re-renders the disabled button.
+  const submitLockRef = useRef(false);
   const [branches, setBranches] = useState<FlowerBranchOption[]>([]);
   const [branchFilter, setBranchFilter] = useState('all');
   const [staffViewDate, setStaffViewDate] = useState(() => toDateKey(new Date()));
@@ -223,6 +226,12 @@ export default function FlowerExpensesPage() {
       return;
     }
 
+    if (submitLockRef.current) {
+      return;
+    }
+    submitLockRef.current = true;
+    setSubmitting(true);
+
     try {
       await createFlowerStaffExpense({
         staff_id: user.id,
@@ -243,6 +252,9 @@ export default function FlowerExpensesPage() {
       await loadData();
     } catch (error) {
       setErrorMessage(extractSupabaseErrorMessage(error, 'Failed to save expense.'));
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -441,7 +453,13 @@ export default function FlowerExpensesPage() {
           value={draft.payment_mode}
           onChange={(payment_mode) => setDraft((current) => ({ ...current, payment_mode }))}
         />
-        <button type="submit" className="flower-btn-primary md:col-span-2">Add expense</button>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="flower-btn-primary md:col-span-2 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {submitting ? 'Saving…' : 'Add expense'}
+        </button>
       </form>
 
       {message ? <p className="mt-3 text-sm text-emerald-700">{message}</p> : null}
