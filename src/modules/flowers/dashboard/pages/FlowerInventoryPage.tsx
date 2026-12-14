@@ -1166,6 +1166,9 @@ export default function FlowerInventoryPage() {
   const [transferProductId, setTransferProductId] = useState('');
   const [transferQty, setTransferQty] = useState('1');
   const [transferCart, setTransferCart] = useState<TransferCartLine[]>([]);
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  // Ref guard: a fast double tap fires submit twice before React re-renders the disabled button.
+  const transferSubmitLockRef = useRef(false);
   const [activeTab, setActiveTab] = useState<InventoryTab>('stock');
   const [stockKindTab, setStockKindTab] = useState<FlowerProductKind>('flower');
   const [colorFilter, setColorFilter] = useState('all');
@@ -1563,6 +1566,12 @@ export default function FlowerInventoryPage() {
       return;
     }
 
+    if (transferSubmitLockRef.current) {
+      return;
+    }
+    transferSubmitLockRef.current = true;
+    setTransferSubmitting(true);
+
     try {
       await createFlowerTransferRequest({
         fromBranchId,
@@ -1585,6 +1594,9 @@ export default function FlowerInventoryPage() {
     } catch (error) {
       setTransferErrorMessage(extractSupabaseErrorMessage(error, 'Transfer request failed.'));
       setTransferMessage('');
+    } finally {
+      transferSubmitLockRef.current = false;
+      setTransferSubmitting(false);
     }
   }
 
@@ -2141,10 +2153,10 @@ export default function FlowerInventoryPage() {
                 <div className="mt-4 flex justify-end">
                   <button
                     type="submit"
-                    disabled={transferCart.length === 0 || !toBranchId}
+                    disabled={transferCart.length === 0 || !toBranchId || transferSubmitting}
                     className="flower-btn-primary w-full sm:w-auto disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    File transfer request
+                    {transferSubmitting ? 'Filing…' : 'File transfer request'}
                   </button>
                 </div>
               </div>

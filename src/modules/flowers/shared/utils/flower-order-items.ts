@@ -83,10 +83,16 @@ export function walkInOrderBlocksReportsWithoutPhoto(
     status: FlowerOrderStatus;
     ready_photo_data_url: string;
     items: Array<{ product_id: string }>;
+    payment_mode?: string | null;
   },
   flowerProductIds: ReadonlySet<string>,
 ): boolean {
   if (order.claim_mode !== 'walk_in' || order.status === 'cancelled') {
+    return false;
+  }
+
+  // Spoilage write-offs are stored as walk-in orders but have no bouquet to photograph.
+  if (order.payment_mode === 'spoilage') {
     return false;
   }
 
