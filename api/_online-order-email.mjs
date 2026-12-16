@@ -147,33 +147,35 @@ export function buildOrderEmail(kind, order) {
   const ref = order.reference;
 
   if (kind === 'confirmed') {
+    const full = Number(order.downpayment_percent) >= 100;
+    const payWord = full ? 'full payment' : 'downpayment';
     const rows = [
       ['Order', `${ref} · ${linesSummary(order)}`],
       ['When', when],
       ['Order total', peso(order.total)],
       ...(isDelivery ? [['Includes delivery fee', peso(order.delivery_fee)]] : []),
-      [`Downpayment (${order.downpayment_percent}%)`, peso(order.downpayment_amount), true],
+      [full ? 'Full payment' : `Downpayment (${order.downpayment_percent}%)`, peso(order.downpayment_amount), true],
       ['Pay before', formatDateTime(order.payment_deadline)],
     ];
     return {
-      subject: `Confirmed — please pay your downpayment (${ref})`,
+      subject: `Confirmed — please pay your ${payWord} (${ref})`,
       html: layout({
         preheader: `Pay ${peso(order.downpayment_amount)} before ${formatDateTime(order.payment_deadline)} to secure your bouquet.`,
         eyebrow: 'Order confirmed',
         title: `Your order is confirmed, ${order.customer_name.split(' ')[0]}`,
-        intro: `To secure your bouquet, pay the downpayment using the QR on your order page and upload your screenshot there.`,
+        intro: `To secure your bouquet, pay the ${payWord} using the QR on your order page and upload your screenshot there.`,
         rows,
         button: { href: link, label: 'Pay & upload screenshot' },
-        footnote: `If we don't receive your downpayment by the deadline, the order expires and the slot is released.`,
+        footnote: `If we don't receive your ${payWord} by the deadline, the order expires and the slot is released.`,
       }),
-      text: textVersion('Your Papers & Petals order is confirmed.', rows, link, 'Pay the downpayment on your order page and upload your screenshot.'),
+      text: textVersion('Your Papers & Petals order is confirmed.', rows, link, `Pay the ${payWord} on your order page and upload your screenshot.`),
     };
   }
 
   if (kind === 'payment_rejected') {
     const rows = [
       ['Order', ref],
-      ['Downpayment', peso(order.downpayment_amount), true],
+      [Number(order.downpayment_percent) >= 100 ? 'Full payment' : 'Downpayment', peso(order.downpayment_amount), true],
       ['New deadline', formatDateTime(order.payment_deadline)],
     ];
     return {
@@ -196,8 +198,8 @@ export function buildOrderEmail(kind, order) {
     const rows = [
       ['Order', `${ref} · ${linesSummary(order)}`],
       ['When', when],
-      ['Downpayment received', peso(order.downpayment_amount)],
-      ['Balance on the day', peso(balance), true],
+      [balance > 0 ? 'Downpayment received' : 'Paid in full', peso(order.downpayment_amount), balance <= 0],
+      ...(balance > 0 ? [['Balance on the day', peso(balance), true]] : []),
     ];
     return {
       subject: `Payment verified — your bouquet is secured (${ref})`,

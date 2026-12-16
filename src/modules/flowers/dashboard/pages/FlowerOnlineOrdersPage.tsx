@@ -29,6 +29,11 @@ import {
 import FlowerPageHeader from '../../shared/components/FlowerPageHeader';
 import FlowerConfirmDialog from '../components/FlowerConfirmDialog';
 
+
+/** Customers choose a downpayment or full payment; full payment is stored as 100%. */
+const isFullPay = (order: { downpayment_percent: number }) => Number(order.downpayment_percent) >= 100;
+const payWord = (order: { downpayment_percent: number }) => (isFullPay(order) ? 'full payment' : 'downpayment');
+
 const TABS: { status: OnlineOrderStatus; label: string }[] = [
   { status: 'pending', label: 'To confirm' },
   { status: 'payment_submitted', label: 'Check payment' },
@@ -132,6 +137,9 @@ function OrderCard({
           {itemCount} item{itemCount === 1 ? '' : 's'} · {formatPeso(order.total)}
           {order.status === 'pending' && order.fulfillment === 'delivery' ? ' + fee' : ''}
         </span>
+        {isFullPay(order) ? (
+          <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">Paying in full</span>
+        ) : null}
       </div>
 
       <p className="mt-2 line-clamp-2 text-sm text-brand-dark/80">
@@ -303,7 +311,7 @@ function OrderDetail({
                   <span className="font-semibold">{formatPeso(previewTotal)}</span>
                 </div>
                 <div className="flex justify-between text-brand-brown/75">
-                  <span>Downpayment ({order.downpayment_percent}%)</span>
+                  <span>{isFullPay(order) ? 'Full payment (customer chose to pay in full)' : `Downpayment (${order.downpayment_percent}%)`}</span>
                   <span>{formatPeso(computeDownpayment(previewTotal, order.downpayment_percent))}</span>
                 </div>
               </div>
@@ -317,7 +325,7 @@ function OrderDetail({
                     title: 'Confirm order?',
                     message: `${order.customer_name} will be emailed to pay ${formatPeso(
                       computeDownpayment(previewTotal, order.downpayment_percent),
-                    )} downpayment${order.fulfillment === 'delivery' ? ` (incl. ₱${feeNumber} delivery)` : ''}.`,
+                    )} ${payWord(order)}${order.fulfillment === 'delivery' ? ` (incl. ₱${feeNumber} delivery)` : ''}.`,
                   })
                 }
               >
@@ -363,7 +371,7 @@ function OrderDetail({
                 <span className="text-xs text-brand-brown/60">{formatStamp(order.payment_submitted_at)}</span>
               </div>
               <p className="mt-1 text-sm text-brand-brown/75">
-                Expected downpayment: <strong>{formatPeso(order.downpayment_amount)}</strong> · Reference <span className="whitespace-nowrap">{order.reference}</span>
+                Expected {payWord(order)}: <strong>{formatPeso(order.downpayment_amount)}</strong> · Reference <span className="whitespace-nowrap">{order.reference}</span>
               </p>
               {proofUrl ? (
                 <a href={proofUrl} target="_blank" rel="noreferrer" className="mt-3 block overflow-hidden rounded-xl border border-brand-muted/50 bg-white">
@@ -435,7 +443,7 @@ function OrderDetail({
           {s === 'expired' ? (
             <section className="flower-card mb-4 p-4">
               <p className="text-sm text-brand-brown/80">
-                No downpayment by the deadline. If the customer reaches out, you can re-open it with a fresh payment window.
+                No payment by the deadline. If the customer reaches out, you can re-open it with a fresh payment window.
               </p>
               <button
                 type="button"
@@ -496,7 +504,7 @@ function OrderDetail({
               </div>
               {s !== 'pending' ? (
                 <div className="flex justify-between text-brand-brown/75">
-                  <span>Downpayment</span>
+                  <span>{isFullPay(order) ? 'Full payment' : 'Downpayment'}</span>
                   <span>{formatPeso(order.downpayment_amount)}</span>
                 </div>
               ) : null}
