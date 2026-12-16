@@ -8,5 +8,16 @@
       "source": "/(.*)",
       "destination": "/index.html"
     }
+  ],
+  "functions": {
+    "api/cleanup-order-photos.mjs": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cleanup-order-photos",
+      "schedule": "0 19 * * *"
+    }
   ]
 }

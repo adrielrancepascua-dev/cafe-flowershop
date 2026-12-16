@@ -1,3 +1,4 @@
+import { clearPageSnapshots } from '../../modules/flowers/shared/utils/flower-page-cache';
 import {
   createContext,
   useCallback,
@@ -71,6 +72,7 @@ export function FlowerAuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await signOutFlowerUser();
+    clearPageSnapshots();
     setSession(null);
   }, []);
 

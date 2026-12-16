@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { readPageSnapshot, writePageSnapshot } from '../../shared/utils/flower-page-cache';
 import { Link } from 'react-router-dom';
 import { listFlowerBranches } from '../../../../services/flowers/inventory';
 import { getFlowerReports, getStaffReportsAccess } from '../../../../services/flowers/reports';
@@ -39,12 +40,18 @@ function emptyReports(): FlowerReportsData {
       cash_on_hand: 0,
       supplier_costs: 0,
       cogs: 0,
+      spoilage_cost: 0,
       net_sales: 0,
       sales_by_payment: [],
       net_income: 0,
     },
   };
 }
+
+type ReportsPageSnapshot = {
+  data: FlowerReportsData;
+  supplierCosts: FlowerSupplierCost[];
+};
 
 export default function FlowerReportsPage() {
   const { user, isAdmin, canViewOwnerReportMetrics } = useFlowerAuth();
@@ -53,6 +60,7 @@ export default function FlowerReportsPage() {
   const [branchFilter, setBranchFilter] = useState('all');
   const [reportDate, setReportDate] = useState(toDateKey(new Date()));
   const [loading, setLoading] = useState(true);
+  const loadRequestIdRef = useRef(0);
   const [blockedMessage, setBlockedMessage] = useState('');
   const [showDailyCountLink, setShowDailyCountLink] = useState(false);
   const [showOrdersLink, setShowOrdersLink] = useState(false);
@@ -80,23 +88,26 @@ export default function FlowerReportsPage() {
       : branchFilter
     : staffBranchId ?? undefined;
 
-  async function loadSupplierCosts() {
-    if (!isAdmin) {
-      return;
-    }
-
-    setSupplierCosts(await listFlowerSupplierCosts());
-  }
-
   async function loadReports() {
     if (!user) {
       return;
     }
 
-    setLoading(true);
+    const requestId = ++loadRequestIdRef.current;
+    // Owner/co-admin only: staff reports have access checks that must run first.
+    const snapshotKey = isAdmin ? `reports:${branchFilter}:${effectiveReportDate}` : null;
+    const snapshot = snapshotKey ? readPageSnapshot<ReportsPageSnapshot>(snapshotKey) : undefined;
+
     setBlockedMessage('');
     setShowDailyCountLink(false);
     setShowOrdersLink(false);
+    if (snapshot) {
+      setReportsData(snapshot.data);
+      setSupplierCosts(snapshot.supplierCosts);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
 
     try {
       if (!isAdmin) {
@@ -137,20 +148,35 @@ export default function FlowerReportsPage() {
         }
       }
 
-      const data = await getFlowerReports({
-        branchId: effectiveBranchFilter,
-        reportDate: effectiveReportDate,
-        dailyDays: isAdmin ? undefined : 1,
-        monthlyMonths: isAdmin ? undefined : 0,
-        advanceLimit: isAdmin ? undefined : 0,
-        audience: isAdmin ? 'admin' : 'staff',
-      });
+      const [data, costs] = await Promise.all([
+        getFlowerReports({
+          branchId: effectiveBranchFilter,
+          reportDate: effectiveReportDate,
+          dailyDays: isAdmin ? undefined : 1,
+          monthlyMonths: isAdmin ? undefined : 0,
+          advanceLimit: isAdmin ? undefined : 0,
+          audience: isAdmin ? 'admin' : 'staff',
+        }),
+        isAdmin ? listFlowerSupplierCosts() : Promise.resolve(null),
+      ]);
+      if (snapshotKey && costs) {
+        writePageSnapshot<ReportsPageSnapshot>(snapshotKey, { data, supplierCosts: costs });
+      }
+      if (requestId !== loadRequestIdRef.current) {
+        return;
+      }
       setReportsData(data);
-      await loadSupplierCosts();
+      if (costs) {
+        setSupplierCosts(costs);
+      }
     } catch (error) {
-      setBlockedMessage(error instanceof Error ? error.message : 'Failed to load reports.');
+      if (requestId === loadRequestIdRef.current) {
+        setBlockedMessage(error instanceof Error ? error.message : 'Failed to load reports.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -338,7 +364,15 @@ export default function FlowerReportsPage() {
             <MetricCard label="Total sales" value={PRICE_FORMATTER.format(reportsData.financial.total_sales)} />
             <MetricCard label="Expenses" value={PRICE_FORMATTER.format(reportsData.financial.staff_expenses)} />
             {canViewOwnerReportMetrics ? (
-              <MetricCard label="COGS" value={PRICE_FORMATTER.format(reportsData.financial.cogs)} />
+              <MetricCard
+                label="COGS"
+                value={PRICE_FORMATTER.format(reportsData.financial.cogs)}
+                hint={
+                  reportsData.financial.spoilage_cost > 0
+                    ? `incl. ${PRICE_FORMATTER.format(reportsData.financial.spoilage_cost)} spoilage`
+                    : undefined
+                }
+              />
             ) : null}
             {canViewOwnerReportMetrics || !isAdmin ? (
               <MetricCard
@@ -710,11 +744,22 @@ export default function FlowerReportsPage() {
   );
 }
 
-function MetricCard({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+function MetricCard({
+  label,
+  value,
+  accent = false,
+  hint,
+}: {
+  label: string;
+  value: string;
+  accent?: boolean;
+  hint?: string;
+}) {
   return (
     <div className={`min-w-0 rounded-2xl border p-3 sm:p-4 ${accent ? 'border-brand-brown bg-brand-brown text-white' : 'border-brand-muted/40 bg-white'}`}>
       <p className={`text-[10px] font-semibold uppercase tracking-wide sm:text-xs ${accent ? 'text-white/80' : 'text-brand-brown/60'}`}>{label}</p>
       <p className="mt-2 break-words font-serif text-base font-semibold leading-tight sm:text-xl">{value}</p>
+      {hint ? <p className={`mt-1 text-[11px] ${accent ? 'text-white/75' : 'text-brand-brown/60'}`}>{hint}</p> : null}
     </div>
   );
 }

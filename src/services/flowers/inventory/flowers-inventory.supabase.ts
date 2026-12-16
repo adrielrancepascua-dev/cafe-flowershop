@@ -1157,36 +1157,8 @@ async function resolveTransferRequest(
   const supabase = await requireAuthenticatedSupabaseClient();
   const request = await loadPendingTransferRequest(supabase, input.requestId);
 
-  if (status === 'confirmed') {
-    for (const item of request.items) {
-      await applyFlowerStockChangeSupabase({
-        branchId: request.to_branch_id,
-        productId: item.product_id,
-        delta: item.quantity,
-        movementType: 'transfer_in',
-        note: `Transfer received from ${request.from_branch_name}`,
-        // Receiving branch may already be negative from walk-in orders; still accept the transfer.
-        allowNegative: true,
-      });
-    }
-  } else {
-    const reason =
-      status === 'rejected'
-        ? `Transfer request rejected by ${request.to_branch_name}`
-        : `Transfer request cancelled by ${request.from_branch_name}`;
-
-    for (const item of request.items) {
-      await applyFlowerStockChangeSupabase({
-        branchId: request.from_branch_id,
-        productId: item.product_id,
-        delta: item.quantity,
-        movementType: 'transfer_in',
-        note: reason,
-        allowNegative: true,
-      });
-    }
-  }
-
+  // Claim the request first (pending -> resolved) so a double tap, or two people
+  // acting at once, can only move stock once.
   const { data, error } = await supabase
     .from('flower_inventory_transfers')
     .update({
@@ -1206,6 +1178,40 @@ async function resolveTransferRequest(
 
   if (!data) {
     throw new Error('This transfer request has already been resolved.');
+  }
+
+  const reason =
+    status === 'confirmed'
+      ? `Transfer received from ${request.from_branch_name}`
+      : status === 'rejected'
+        ? `Transfer request rejected by ${request.to_branch_name}`
+        : `Transfer request cancelled by ${request.from_branch_name}`;
+  const targetBranchId = status === 'confirmed' ? request.to_branch_id : request.from_branch_id;
+
+  let appliedCount = 0;
+  try {
+    for (const item of request.items) {
+      await applyFlowerStockChangeSupabase({
+        branchId: targetBranchId,
+        productId: item.product_id,
+        delta: item.quantity,
+        movementType: 'transfer_in',
+        note: reason,
+        // Receiving branch may already be negative from walk-in orders; still accept the transfer.
+        allowNegative: true,
+      });
+      appliedCount += 1;
+    }
+  } catch (stockError) {
+    if (appliedCount === 0) {
+      // Nothing moved yet: put the request back so it can be retried.
+      await supabase
+        .from('flower_inventory_transfers')
+        .update({ status: 'pending', resolved_by_id: null, resolved_by_name: null, resolved_at: null })
+        .eq('id', input.requestId)
+        .eq('status', status);
+    }
+    throw stockError;
   }
 
   const [mapped] = await mapTransferRequestRows(supabase, [asTransferRequestDbRow(data)], false);

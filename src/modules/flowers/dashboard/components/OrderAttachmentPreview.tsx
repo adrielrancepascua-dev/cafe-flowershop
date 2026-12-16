@@ -33,6 +33,14 @@ export default function OrderAttachmentPreview({
       ? null
       : hint ?? 'Tap image to open full size. Use Replace photo to upload a new one.';
 
+  if (value === 'expired') {
+    return (
+      <p className={`mt-2 text-xs text-brand-brown/60 ${centered ? 'text-center' : ''}`}>
+        {label}: removed to free up storage (finished order, over 30 days old)
+      </p>
+    );
+  }
+
   if (!isImageAttachment(value)) {
     return (
       <p className={`mt-2 text-xs text-brand-brown/70 ${centered ? 'text-center' : ''}`}>

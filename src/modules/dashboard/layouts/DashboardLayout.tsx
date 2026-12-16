@@ -28,6 +28,21 @@ export default function DashboardLayout() {
     applyFlowerPrintSettings(readFlowerPrintSettings());
   }, []);
 
+  // Pages load on demand; warm the two busiest ones once the browser is idle so taps feel instant.
+  useEffect(() => {
+    const warm = () => {
+      void import('../../flowers/dashboard/pages/FlowerOrdersPage');
+      void import('../../flowers/dashboard/pages/FlowerReportsPage');
+    };
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
+    if (idle) {
+      idle(warm);
+      return;
+    }
+    const timer = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="flower-dashboard min-h-screen bg-gradient-to-b from-brand-cream via-brand-light to-brand-beige/30 font-sans text-brand-dark">
       <header className="sticky top-0 z-40 border-b border-brand-muted/40 bg-white/90 backdrop-blur-md">

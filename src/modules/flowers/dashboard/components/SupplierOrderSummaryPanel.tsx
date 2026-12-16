@@ -1,3 +1,4 @@
+import { isFlowerSpoilageOrder } from '../../shared/utils/flower-payment';
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardCopy, ChevronDown, RotateCcw } from 'lucide-react';
 import { listFlowerOrders } from '../../../../services/flowers/orders';
@@ -154,7 +155,8 @@ export default function SupplierOrderSummaryPanel({
           scheduledTo: dateTo,
         });
         if (!cancelled) {
-          setOrders(orderList);
+          // Spoilage write-offs are not demand for the supplier.
+          setOrders(orderList.filter((order) => !isFlowerSpoilageOrder(order)));
         }
       } catch (error) {
         if (!cancelled) {

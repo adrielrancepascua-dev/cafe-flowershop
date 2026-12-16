@@ -40,6 +40,8 @@ export interface FlowerFinancialSummary {
   cash_on_hand: number;
   supplier_costs: number;
   cogs: number;
+  /** Cost of flowers written off as spoilage (already included in cogs). */
+  spoilage_cost: number;
   net_sales: number;
   sales_by_payment: FlowerSalesByPaymentRow[];
   /** Legacy owner profit using logged supplier costs. */

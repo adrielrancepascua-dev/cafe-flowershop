@@ -5,6 +5,8 @@ export const FLOWER_PAYMENT_MODE_LABELS = {
   metrobank_card: 'Maya Terminal',
   bpi: 'BPI',
   eastwest: 'Eastwest',
+  /** Admin/co-admin only: wilted flowers written off at ₱0 (still deducts stock + COGS). */
+  spoilage: 'Spoilage',
   /** @deprecated Legacy value from before branch-specific bank options. */
   bank: 'Bank',
 } as const;
@@ -42,6 +44,13 @@ export function getFlowerPaymentModesForBranch(
 ): FlowerPaymentMode[] {
   const branchKey = resolveBranchKey(branchId, branchName);
   return BRANCH_PAYMENT_MODES_BY_ID[branchKey] ?? ['cash', 'gcash'];
+}
+
+export const FLOWER_SPOILAGE_PAYMENT_MODE = 'spoilage' satisfies FlowerPaymentMode;
+
+/** Spoilage entries are ₱0 write-offs, not customer orders. */
+export function isFlowerSpoilageOrder(order: { payment_mode?: string | null }): boolean {
+  return order.payment_mode === FLOWER_SPOILAGE_PAYMENT_MODE;
 }
 
 export function isFlowerPaymentMode(value: string): value is FlowerPaymentMode {
@@ -83,5 +92,5 @@ export function formatFlowerPaymentModeLabel(value: string | null | undefined): 
 }
 
 export function requiresFlowerPaymentReference(mode: FlowerPaymentMode | ''): boolean {
-  return Boolean(mode) && mode !== 'cash';
+  return Boolean(mode) && mode !== 'cash' && mode !== FLOWER_SPOILAGE_PAYMENT_MODE;
 }

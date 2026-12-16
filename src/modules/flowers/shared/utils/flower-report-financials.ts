@@ -4,6 +4,7 @@ import { scheduledForToDateKey } from './flower-format';
 import {
   FLOWER_PAYMENT_MODE_LABELS,
   formatFlowerPaymentModeLabel,
+  isFlowerSpoilageOrder,
   normalizeFlowerPaymentMode,
   type FlowerPaymentMode,
 } from './flower-payment';
@@ -91,11 +92,16 @@ export function calculateCogsForOrders(
   orders: FlowerReportOrderSnapshot[],
   reportDate: string,
   unitCostByProductId: Map<string, number>,
+  options: { spoilageOnly?: boolean } = {},
 ): number {
   let cogs = 0;
 
   for (const order of orders) {
     if (!isFlowerReportSalesIncluded(order.status)) {
+      continue;
+    }
+
+    if (options.spoilageOnly && !isFlowerSpoilageOrder(order)) {
       continue;
     }
 
@@ -192,7 +198,11 @@ export function buildFlowerReportFinancialSummary(input: {
     }
   }
 
+  // Spoilage entries are ₱0, so they add nothing to sales but their flower cost stays in COGS.
   const cogs = calculateCogsForOrders(orders, reportDate, unitCostByProductId);
+  const spoilageCost = calculateCogsForOrders(orders, reportDate, unitCostByProductId, {
+    spoilageOnly: true,
+  });
   const salesByPayment = sumSalesByPaymentForReportDate(orders, reportDate);
   const cashSales = salesByPayment.find((row) => row.payment_mode === 'cash')?.amount ?? 0;
   const netSales = Math.max(0, totalSales - staffExpenses - cogs);
@@ -205,6 +215,7 @@ export function buildFlowerReportFinancialSummary(input: {
     cash_on_hand: Math.max(0, cashSales - staffExpensesCash),
     supplier_costs: supplierCosts,
     cogs,
+    spoilage_cost: spoilageCost,
     net_sales: netSales,
     sales_by_payment: salesByPayment,
     net_income: Math.max(0, totalSales - staffExpenses - supplierCosts),
@@ -217,6 +228,7 @@ export function buildStaffFlowerReportFinancialSummary(
   return {
     ...financial,
     cogs: 0,
+    spoilage_cost: 0,
     net_sales: Math.max(0, financial.total_sales - financial.staff_expenses),
     cash_on_hand: Math.max(0, financial.cash_on_hand),
     supplier_costs: 0,

@@ -1,5 +1,6 @@
 export {
   createFlowerOrder,
+  createFlowerSpoilage,
   deleteFlowerOrder,
   getFlowerDayCloseStatus,
   getFlowerOrder,

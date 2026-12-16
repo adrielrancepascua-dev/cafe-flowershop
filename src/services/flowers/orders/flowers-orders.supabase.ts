@@ -48,6 +48,12 @@ import {
   markProductKindColumnSupported,
 } from '../products/flowers-products-supabase.shared';
 import { validateOrderInspoPhotoForProductRows } from './flowers-order-validation';
+import {
+  assertValidSpoilageInput,
+  buildSpoilageOrderFields,
+  spoilageItems,
+  type CreateFlowerSpoilageInput,
+} from '../../../modules/flowers/shared/utils/flower-spoilage';
 
 type OrderItemDbRow = {
   id: number;
@@ -839,6 +845,42 @@ export async function createFlowerOrderSupabase(
   const created = await fetchOrderById(orderId);
   if (!created) {
     throw new Error('Order was created but could not be loaded.');
+  }
+
+  await claimAndDeductOrderSupabase(created);
+  return (await fetchOrderById(orderId)) ?? created;
+}
+
+/** Admin/co-admin only: ₱0 spoilage entry that deducts stock right away (COGS, not sales). */
+export async function createFlowerSpoilageSupabase(input: CreateFlowerSpoilageInput): Promise<FlowerOrder> {
+  if (!currentFlowerUserIsAdmin()) {
+    throw new Error('Only the admin and co-admin can log spoilage.');
+  }
+
+  assertValidSpoilageInput(input);
+  const supabase = await requireAuthenticatedSupabaseClient();
+  const orderId = buildOrderId();
+
+  const { error: orderError } = await supabase
+    .from('flower_orders')
+    .insert({ id: orderId, ...buildSpoilageOrderFields(input, new Date().toISOString()) });
+
+  if (orderError) {
+    throw toServiceError(orderError, 'Failed to save spoilage.');
+  }
+
+  const { error: itemsError } = await supabase
+    .from('flower_order_items')
+    .insert(spoilageItems(input).map((item) => ({ order_id: orderId, ...item })));
+
+  if (itemsError) {
+    await supabase.from('flower_orders').delete().eq('id', orderId);
+    throw toServiceError(itemsError, 'Failed to save spoilage items.');
+  }
+
+  const created = await fetchOrderById(orderId);
+  if (!created) {
+    throw new Error('Spoilage was saved but could not be loaded.');
   }
 
   await claimAndDeductOrderSupabase(created);

@@ -7,7 +7,9 @@ import type {
   UpdateFlowerOrderInput,
 } from '../../../modules/flowers/shared/types/flower-order';
 import { getFlowerStorageMode, shouldUseFlowerSupabase } from '../storage-mode';
+import type { CreateFlowerSpoilageInput } from '../../../modules/flowers/shared/utils/flower-spoilage';
 import {
+  createFlowerSpoilageLocal,
   createFlowerOrderLocal,
   deleteFlowerOrderLocal,
   getFlowerDayCloseStatusLocal,
@@ -70,6 +72,16 @@ export async function createFlowerOrder(input: CreateFlowerOrderInput): Promise<
       return createFlowerOrderSupabase(input);
     },
     () => createFlowerOrderLocal(input),
+  );
+}
+
+export async function createFlowerSpoilage(input: CreateFlowerSpoilageInput): Promise<FlowerOrder> {
+  return withSupabaseOrders(
+    async () => {
+      const { createFlowerSpoilageSupabase } = await import('./flowers-orders.supabase');
+      return createFlowerSpoilageSupabase(input);
+    },
+    () => createFlowerSpoilageLocal(input),
   );
 }
 
