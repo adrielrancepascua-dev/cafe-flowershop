@@ -1,3 +1,6 @@
+/** Fillers and some flowers are not counted one by one: staff pick a stock level instead. */
+export type FlowerDailyStockLevel = 'out' | 'low' | 'well';
+
 export interface FlowerDailyInventoryCountLine {
   id: string;
   product_id: string;
@@ -8,8 +11,10 @@ export interface FlowerDailyInventoryCountLine {
   system_on_hand: number;
   sold_pending_deduction: number;
   expected_on_hand: number;
-  actual_count: number;
-  variance: number;
+  /** Null when the line was recorded as a stock level instead of a number. */
+  actual_count: number | null;
+  variance: number | null;
+  stock_level: FlowerDailyStockLevel | null;
 }
 
 export interface FlowerDailyInventoryCount {
@@ -36,6 +41,9 @@ export interface FlowerDailyInventoryWorksheetLine {
   expected_on_hand: number;
   actual_count: number | null;
   variance: number | null;
+  /** True for items counted by stock level (out / low / well-stocked) instead of a number. */
+  counted_by_level: boolean;
+  stock_level: FlowerDailyStockLevel | null;
 }
 
 export interface FlowerDailyInventoryWorksheet {
@@ -58,6 +66,8 @@ export interface FlowerDailyInventoryBranchSummary {
   extra_count: number;
   short_units: number;
   extra_units: number;
+  out_count: number;
+  low_count: number;
 }
 
 export interface SubmitFlowerDailyInventoryInput {
@@ -66,6 +76,7 @@ export interface SubmitFlowerDailyInventoryInput {
   submittedById: string;
   submittedByName: string;
   actualCounts: Record<string, number>;
+  stockLevels?: Record<string, FlowerDailyStockLevel>;
 }
 
 export interface ListFlowerDailyInventoryCountsOptions {

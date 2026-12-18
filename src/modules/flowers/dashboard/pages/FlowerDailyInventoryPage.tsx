@@ -14,10 +14,13 @@ import type {
   FlowerDailyInventoryBranchSummary,
   FlowerDailyInventoryWorksheet,
   FlowerDailyInventoryWorksheetLine,
+  FlowerDailyStockLevel,
 } from '../../shared/types/flower-daily-inventory';
 import FlowerPageHeader from '../../shared/components/FlowerPageHeader';
 import FlowerConfirmDialog from '../components/FlowerConfirmDialog';
 import {
+  DAILY_STOCK_LEVELS,
+  dailyStockLevelLabel,
   formatDailyInventoryVariance,
   groupDailyInventoryWorksheetLines,
   matchesDailyInventorySearch,
@@ -65,6 +68,26 @@ function varianceClass(variance: number | null): string {
   return variance < 0 ? 'text-red-700' : 'text-amber-800';
 }
 
+function stockLevelClass(level: FlowerDailyStockLevel, selected: boolean): string {
+  if (!selected) {
+    return 'border-brand-muted/50 bg-white text-brand-brown hover:border-brand-accent';
+  }
+
+  if (level === 'out') return 'border-red-300 bg-red-50 text-red-800';
+  if (level === 'low') return 'border-amber-300 bg-amber-50 text-amber-900';
+  return 'border-emerald-300 bg-emerald-50 text-emerald-800';
+}
+
+function levelsFromLines(lines: FlowerDailyInventoryWorksheetLine[]): Record<string, FlowerDailyStockLevel> {
+  const next: Record<string, FlowerDailyStockLevel> = {};
+  for (const line of lines) {
+    if (line.counted_by_level && line.stock_level) {
+      next[line.product_id] = line.stock_level;
+    }
+  }
+  return next;
+}
+
 function WorksheetLineLabel({ line }: { line: FlowerDailyInventoryWorksheetLine }) {
   const isFlower = normalizeFlowerProductKind(line.product_kind) === 'flower';
   const color = normalizeFlowerProductColor(line.product_color);
@@ -94,6 +117,7 @@ export default function FlowerDailyInventoryPage() {
   const [summaries, setSummaries] = useState<FlowerDailyInventoryBranchSummary[]>([]);
   const [worksheet, setWorksheet] = useState<FlowerDailyInventoryWorksheet | null>(null);
   const [actualCounts, setActualCounts] = useState<Record<string, string>>({});
+  const [stockLevels, setStockLevels] = useState<Record<string, FlowerDailyStockLevel>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const [isEditing, setIsEditing] = useState(false);
@@ -154,6 +178,7 @@ export default function FlowerDailyInventoryPage() {
       setIsEditing(false);
       setSearchQuery('');
       setExpandedGroups(new Set());
+      setStockLevels(levelsFromLines(nextWorksheet.lines));
       setActualCounts(() => {
         const next: Record<string, string> = {};
         for (const line of nextWorksheet.lines) {
@@ -188,9 +213,16 @@ export default function FlowerDailyInventoryPage() {
     return groupDailyInventoryWorksheetLines(visibleLines);
   }, [worksheet, searchQuery]);
 
-  const enteredCount = worksheet
-    ? worksheet.lines.filter((line) => (actualCounts[line.product_id] ?? '') !== '').length
-    : 0;
+  function isLineEntered(line: FlowerDailyInventoryWorksheetLine): boolean {
+    return line.counted_by_level
+      ? Boolean(stockLevels[line.product_id])
+      : (actualCounts[line.product_id] ?? '') !== '';
+  }
+
+  const enteredCount = worksheet ? worksheet.lines.filter(isLineEntered).length : 0;
+  const missingLevelLines = worksheet
+    ? worksheet.lines.filter((line) => line.counted_by_level && !stockLevels[line.product_id])
+    : [];
   const canSave = Boolean(worksheet && worksheet.lines.length > 0 && user && showInputs);
 
   function toggleGroup(key: string) {
@@ -221,6 +253,7 @@ export default function FlowerDailyInventoryPage() {
       }
       return next;
     });
+    setStockLevels(levelsFromLines(worksheet.lines));
     setIsEditing(true);
     setMessage('');
   }
@@ -239,7 +272,23 @@ export default function FlowerDailyInventoryPage() {
       }
       return next;
     });
+    setStockLevels(levelsFromLines(worksheet.lines));
     setIsEditing(false);
+  }
+
+  function openConfirm() {
+    if (missingLevelLines.length > 0) {
+      const first = missingLevelLines[0];
+      setErrorMessage(
+        `Pick out of stock, low, or well-stocked for ${missingLevelLines.length} item${
+          missingLevelLines.length === 1 ? '' : 's'
+        } first (for example ${first.product_name} · ${first.product_color}).`,
+      );
+      return;
+    }
+
+    setErrorMessage('');
+    setConfirmOpen(true);
   }
 
   async function handleSubmit() {
@@ -254,7 +303,9 @@ export default function FlowerDailyInventoryPage() {
     try {
       const counts: Record<string, number> = {};
       for (const line of worksheet.lines) {
-        counts[line.product_id] = parseDailyInventoryCountInput(actualCounts[line.product_id]);
+        if (!line.counted_by_level) {
+          counts[line.product_id] = parseDailyInventoryCountInput(actualCounts[line.product_id]);
+        }
       }
 
       await submitDailyInventoryCount({
@@ -263,6 +314,7 @@ export default function FlowerDailyInventoryPage() {
         submittedById: user.id,
         submittedByName: user.display_name,
         actualCounts: counts,
+        stockLevels,
       });
       setConfirmOpen(false);
       setIsEditing(false);
@@ -287,8 +339,8 @@ export default function FlowerDailyInventoryPage() {
         title="Daily count"
         description={
           isAdmin
-            ? 'Staff count flowers and gift items each day. This does not change stock — review variances here, then adjust Inventory manually if needed.'
-            : 'Count each flower color and gift item. Wrappers are skipped. Blank counts save as 0. This does not change system stock.'
+            ? 'Staff count flowers and gift items each day. Fillers and some flowers are marked out / low / well-stocked instead of counted. This does not change stock — review variances here, then adjust Inventory manually if needed.'
+            : 'Count each flower color and gift item. For fillers and some flowers, just pick out of stock, low, or well-stocked. Wrappers are skipped. Blank counts save as 0.'
         }
       />
 
@@ -377,6 +429,11 @@ export default function FlowerDailyInventoryPage() {
                       <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-amber-800">
                         {summary.extra_count} extra · {summary.extra_units} pcs
                       </span>
+                      {summary.out_count > 0 || summary.low_count > 0 ? (
+                        <span className="rounded-full border border-brand-muted/50 bg-white px-2.5 py-1 text-brand-brown">
+                          {summary.out_count} out · {summary.low_count} low
+                        </span>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -392,11 +449,13 @@ export default function FlowerDailyInventoryPage() {
               <p className="mt-1 text-sm text-emerald-900/80">
                 {worksheet.submitted.submitted_by_name} · {formatSubmittedAt(worksheet.submitted.submitted_at)}
               </p>
-              <p className="mt-2 text-sm text-brand-brown/75">
-                Expected already subtracts today’s completed sales even if deduct has not landed yet. Stock is not
-                changed automatically — use Inventory only for waste, damage, or confirmed corrections (never for
-                sales; sales deduct when the order is finished).
-              </p>
+              {isAdmin ? (
+                <p className="mt-2 text-sm text-brand-brown/75">
+                  Expected already subtracts today’s completed sales even if deduct has not landed yet. Stock is not
+                  changed automatically — use Inventory only for waste, damage, or confirmed corrections (never for
+                  sales; sales deduct when the order is finished).
+                </p>
+              ) : null}
               <div className="mt-3 flex flex-wrap gap-2">
                 {isEditing ? (
                   <button type="button" className="flower-btn-secondary text-sm" onClick={cancelEditing}>
@@ -416,8 +475,9 @@ export default function FlowerDailyInventoryPage() {
             </div>
           ) : (
             <p className="mt-5 text-sm text-brand-brown/70">
-              Tap a flower to expand its colors. Leave a variant blank if it is 0 — it still submits. You can edit after
-              submit if someone sent it too early.
+              Tap a flower to expand its colors. Leave a count blank if it is 0 — it still submits. For fillers and some
+              flowers, tap out of stock, low, or well-stocked instead. You can edit after submit if someone sent it too
+              early.
             </p>
           )}
 
@@ -441,7 +501,7 @@ export default function FlowerDailyInventoryPage() {
               groupedLines.map((group) => {
                 const expanded = isGroupExpanded(group.key);
                 const panelId = `daily-count-${group.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-                const enteredInGroup = group.lines.filter((line) => (actualCounts[line.product_id] ?? '') !== '').length;
+                const enteredInGroup = group.lines.filter(isLineEntered).length;
 
                 return (
                   <section key={group.key} className="rounded-2xl border border-brand-muted/40 bg-white">
@@ -476,7 +536,7 @@ export default function FlowerDailyInventoryPage() {
                           >
                             <div className="min-w-0 flex-1">
                               <WorksheetLineLabel line={line} />
-                              {worksheet.submitted && !isEditing ? (
+                              {isAdmin && worksheet.submitted && !isEditing && line.stock_level == null ? (
                                 <p className="mt-1 text-xs text-brand-brown/65">
                                   Expected {line.expected_on_hand}
                                   {line.sold_pending_deduction > 0
@@ -485,7 +545,43 @@ export default function FlowerDailyInventoryPage() {
                                 </p>
                               ) : null}
                             </div>
-                            {showInputs ? (
+                            {showInputs && line.counted_by_level ? (
+                              <div
+                                role="radiogroup"
+                                aria-label={`Stock level for ${line.product_name} ${line.product_color}`}
+                                className="flex w-full flex-wrap gap-1.5 sm:w-auto"
+                              >
+                                {DAILY_STOCK_LEVELS.map((option) => {
+                                  const selected = stockLevels[line.product_id] === option.value;
+                                  return (
+                                    <button
+                                      key={option.value}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={selected}
+                                      onClick={() =>
+                                        setStockLevels((current) => ({ ...current, [line.product_id]: option.value }))
+                                      }
+                                      className={`min-h-[40px] flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:flex-none ${stockLevelClass(
+                                        option.value,
+                                        selected,
+                                      )}`}
+                                    >
+                                      {option.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : !showInputs && line.stock_level ? (
+                              <span
+                                className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${stockLevelClass(
+                                  line.stock_level,
+                                  true,
+                                )}`}
+                              >
+                                {dailyStockLevelLabel(line.stock_level)}
+                              </span>
+                            ) : showInputs ? (
                               <label className="w-24 shrink-0 text-xs font-medium text-brand-brown">
                                 Count
                                 <input
@@ -505,9 +601,11 @@ export default function FlowerDailyInventoryPage() {
                             ) : (
                               <div className="text-right">
                                 <p className="text-lg font-bold text-brand-dark">{line.actual_count}</p>
-                                <p className={`text-xs font-semibold ${varianceClass(line.variance)}`}>
-                                  {line.variance == null ? '' : formatDailyInventoryVariance(line.variance)}
-                                </p>
+                                {isAdmin ? (
+                                  <p className={`text-xs font-semibold ${varianceClass(line.variance)}`}>
+                                    {line.variance == null ? '' : formatDailyInventoryVariance(line.variance)}
+                                  </p>
+                                ) : null}
                               </div>
                             )}
                           </li>
@@ -523,12 +621,16 @@ export default function FlowerDailyInventoryPage() {
           {showInputs ? (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-brand-brown/70">
-                {enteredCount} of {worksheet.lines.length} entered. Blank variants save as 0.
+                {enteredCount} of {worksheet.lines.length} entered. Blank counts save as 0
+                {missingLevelLines.length > 0
+                  ? ` · ${missingLevelLines.length} still need out / low / well-stocked`
+                  : ''}
+                .
               </p>
               <button
                 type="button"
                 disabled={!canSave || submitting}
-                onClick={() => setConfirmOpen(true)}
+                onClick={openConfirm}
                 className="flower-btn-primary"
               >
                 {worksheet.submitted ? 'Save edited count' : 'Submit daily count'}

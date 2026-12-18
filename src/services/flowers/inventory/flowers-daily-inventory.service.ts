@@ -9,6 +9,7 @@ import {
   buildDailyInventoryBranchSummary,
   buildDailyInventoryWorksheet,
   computeDailyInventoryVariance,
+  isDailyStockLevel,
   parseDailyInventoryCountInput,
 } from '../../../modules/flowers/shared/utils/flower-daily-inventory';
 import { getFlowerStorageMode, shouldUseFlowerSupabase } from '../storage-mode';
@@ -140,6 +141,27 @@ export async function submitDailyInventoryCount(
   }
 
   const lines = worksheet.lines.map((line) => {
+    if (line.counted_by_level) {
+      const level = input.stockLevels?.[line.product_id];
+      if (!isDailyStockLevel(level)) {
+        throw new Error(`Pick out of stock, low, or well-stocked for ${line.product_name} · ${line.product_color}.`);
+      }
+
+      return {
+        product_id: line.product_id,
+        product_name: line.product_name,
+        product_kind: line.product_kind,
+        product_color: line.product_color,
+        product_flower_type: line.product_flower_type,
+        system_on_hand: line.system_on_hand,
+        sold_pending_deduction: line.sold_pending_deduction,
+        expected_on_hand: line.expected_on_hand,
+        actual_count: null,
+        variance: null,
+        stock_level: level,
+      };
+    }
+
     let actualCount: number;
     try {
       actualCount = parseDailyInventoryCountInput(input.actualCounts[line.product_id]);
@@ -158,6 +180,7 @@ export async function submitDailyInventoryCount(
       expected_on_hand: line.expected_on_hand,
       actual_count: actualCount,
       variance: computeDailyInventoryVariance(actualCount, line.expected_on_hand),
+      stock_level: null,
     };
   });
 

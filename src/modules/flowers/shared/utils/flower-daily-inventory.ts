@@ -4,6 +4,7 @@ import type {
   FlowerDailyInventoryBranchSummary,
   FlowerDailyInventoryCount,
   FlowerDailyInventoryCountLine,
+  FlowerDailyStockLevel,
   FlowerDailyInventoryWorksheet,
   FlowerDailyInventoryWorksheetLine,
 } from '../types/flower-daily-inventory';
@@ -20,6 +21,52 @@ import {
   normalizeFlowerProductColor,
 } from './flower-product-colors';
 import { normalizeFlowerProductKind } from './flower-product-kind';
+
+/**
+ * Fillers and some flowers are checked by stock level instead of an exact count
+ * (owner's list). Matched by product name so every colour of that product is included.
+ */
+export const DAILY_COUNT_LEVEL_PRODUCT_NAMES = [
+  'aster',
+  "baby's breath",
+  'berries',
+  'chamomile',
+  'dried flower bouquet',
+  'fossilized rose',
+  'golden rod',
+  'jaguar',
+  'lepidium',
+  'malaysian mums assorted',
+  'misty',
+  'parvi',
+  'radus',
+  'statice (imported)',
+  'statice (local)',
+] as const;
+
+const LEVEL_PRODUCT_NAME_SET = new Set<string>(DAILY_COUNT_LEVEL_PRODUCT_NAMES);
+
+export const DAILY_STOCK_LEVELS: Array<{ value: FlowerDailyStockLevel; label: string }> = [
+  { value: 'out', label: 'Out of stock' },
+  { value: 'low', label: 'Low in stock' },
+  { value: 'well', label: 'Well-stocked' },
+];
+
+export function dailyStockLevelLabel(level: FlowerDailyStockLevel): string {
+  return DAILY_STOCK_LEVELS.find((option) => option.value === level)?.label ?? level;
+}
+
+export function isDailyStockLevel(value: unknown): value is FlowerDailyStockLevel {
+  return value === 'out' || value === 'low' || value === 'well';
+}
+
+function normalizeProductName(name: string): string {
+  return name.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
+export function isDailyCountByLevelProduct(productName: string): boolean {
+  return LEVEL_PRODUCT_NAME_SET.has(normalizeProductName(productName));
+}
 
 export function isDailyInventoryCountableRow(row: {
   product_kind: string;
@@ -122,18 +169,30 @@ export function formatDailyInventoryVariance(variance: number): string {
 }
 
 export function summarizeDailyInventoryVariances(
-  lines: Array<{ variance: number }>,
+  lines: Array<{ variance: number | null; stock_level?: FlowerDailyStockLevel | null }>,
 ): Pick<
   FlowerDailyInventoryBranchSummary,
-  'match_count' | 'short_count' | 'extra_count' | 'short_units' | 'extra_units'
+  'match_count' | 'short_count' | 'extra_count' | 'short_units' | 'extra_units' | 'out_count' | 'low_count'
 > {
   let matchCount = 0;
   let shortCount = 0;
   let extraCount = 0;
   let shortUnits = 0;
   let extraUnits = 0;
+  let outCount = 0;
+  let lowCount = 0;
 
   for (const line of lines) {
+    if (line.stock_level) {
+      if (line.stock_level === 'out') outCount += 1;
+      if (line.stock_level === 'low') lowCount += 1;
+      continue;
+    }
+
+    if (line.variance == null) {
+      continue;
+    }
+
     if (line.variance === 0) {
       matchCount += 1;
       continue;
@@ -155,6 +214,8 @@ export function summarizeDailyInventoryVariances(
     extra_count: extraCount,
     short_units: shortUnits,
     extra_units: extraUnits,
+    out_count: outCount,
+    low_count: lowCount,
   };
 }
 
@@ -191,6 +252,8 @@ function worksheetLineFromStockRow(
     expected_on_hand: expectedOnHand,
     actual_count: null,
     variance: null,
+    counted_by_level: isDailyCountByLevelProduct(row.product_name),
+    stock_level: null,
   };
 }
 
@@ -208,6 +271,8 @@ function worksheetLineFromSubmitted(
     expected_on_hand: line.expected_on_hand,
     actual_count: line.actual_count,
     variance: line.variance,
+    counted_by_level: line.stock_level != null,
+    stock_level: line.stock_level,
   };
 }
 
@@ -288,6 +353,15 @@ export function buildDailyInventoryWorksheet(input: {
       return line;
     }
 
+    if (submittedLine.stock_level) {
+      return { ...line, counted_by_level: true, stock_level: submittedLine.stock_level };
+    }
+
+    if (submittedLine.actual_count == null) {
+      return line;
+    }
+
+    // Submitted as a number (older counts too): keep showing that number.
     return {
       ...line,
       actual_count: submittedLine.actual_count,
@@ -397,6 +471,8 @@ export function buildDailyInventoryBranchSummary(input: {
       extra_count: 0,
       short_units: 0,
       extra_units: 0,
+      out_count: 0,
+      low_count: 0,
     };
   }
 

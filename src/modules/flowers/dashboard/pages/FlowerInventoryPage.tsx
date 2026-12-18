@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   adjustFlowerInventory,
   cancelFlowerTransferRequest,
@@ -68,6 +69,7 @@ import {
 import { summarizeUnpaidTransferBalances } from '../../shared/utils/flower-transfer-billing';
 import TransferRequestAdminBillingPanel from '../components/TransferRequestAdminBillingPanel';
 import { useScheduledInventoryDeduction } from '../hooks/useScheduledInventoryDeduction';
+import { isStaffInventoryLockTime } from '../../shared/utils/flower-inventory-lock';
 
 function aggregateStockByProduct(rows: FlowerInventoryStockRow[]): FlowerInventoryStockRow[] {
   const totals = new Map<string, FlowerInventoryStockRow>();
@@ -1144,7 +1146,47 @@ function InventoryRecentMovementsPanel({
   );
 }
 
+function useStaffInventoryLockTime(): boolean {
+  const [locked, setLocked] = useState(() => isStaffInventoryLockTime());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setLocked(isStaffInventoryLockTime()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return locked;
+}
+
+function FlowerInventoryLockedNotice() {
+  return (
+    <div className="animate-fade-in">
+      <FlowerPageHeader label="Inventory" title="Inventory is locked" />
+      <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5">
+        <p className="font-semibold text-amber-900">Inventory is closed from 5:00 PM until midnight.</p>
+        <p className="mt-2 text-sm text-amber-900/80">
+          This is count time. Please count the flowers and gift items by hand and submit them in Daily count. File
+          transfers before 5 PM. Inventory opens again at midnight.
+        </p>
+        <Link to="/dashboard/flowers/daily-count" className="flower-btn-primary mt-4 inline-flex">
+          Go to Daily count
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 export default function FlowerInventoryPage() {
+  const { isAdmin, isLoading: authLoading } = useFlowerAuth();
+  const lockTime = useStaffInventoryLockTime();
+
+  if (!authLoading && !isAdmin && lockTime) {
+    return <FlowerInventoryLockedNotice />;
+  }
+
+  return <FlowerInventoryPageContent />;
+}
+
+function FlowerInventoryPageContent() {
   const { user, isAdmin, isLoading: authLoading } = useFlowerAuth();
   const staffBranchId = !isAdmin ? user?.branch_id ?? null : null;
   const [branches, setBranches] = useState<FlowerBranchOption[]>([]);

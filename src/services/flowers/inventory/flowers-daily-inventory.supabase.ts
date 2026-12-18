@@ -7,6 +7,7 @@ import type {
   ListFlowerDailyInventoryCountsOptions,
 } from '../../../modules/flowers/shared/types/flower-daily-inventory';
 import { listFlowerBranchesSupabase } from './flowers-inventory.supabase';
+import { isDailyStockLevel } from '../../../modules/flowers/shared/utils/flower-daily-inventory';
 
 type CountDbRow = {
   id: string;
@@ -30,8 +31,9 @@ type CountLineDbRow = {
   system_on_hand: number;
   sold_pending_deduction: number;
   expected_on_hand: number;
-  actual_count: number;
-  variance: number;
+  actual_count: number | null;
+  variance: number | null;
+  stock_level?: string | null;
 };
 
 function requireSupabaseClient() {
@@ -59,8 +61,9 @@ function mapLine(row: CountLineDbRow): FlowerDailyInventoryCountLine {
     system_on_hand: Number(row.system_on_hand),
     sold_pending_deduction: Number(row.sold_pending_deduction),
     expected_on_hand: Number(row.expected_on_hand),
-    actual_count: Number(row.actual_count),
-    variance: Number(row.variance),
+    actual_count: row.actual_count == null ? null : Number(row.actual_count),
+    variance: row.variance == null ? null : Number(row.variance),
+    stock_level: isDailyStockLevel(row.stock_level) ? row.stock_level : null,
   };
 }
 
@@ -76,7 +79,7 @@ async function attachLines(
   const { data, error } = await supabase
     .from('flower_daily_inventory_count_lines')
     .select(
-      'id, count_id, product_id, product_name, product_kind, product_color, product_flower_type, system_on_hand, sold_pending_deduction, expected_on_hand, actual_count, variance',
+      'id, count_id, product_id, product_name, product_kind, product_color, product_flower_type, system_on_hand, sold_pending_deduction, expected_on_hand, actual_count, variance, stock_level',
     )
     .in(
       'count_id',
@@ -188,6 +191,7 @@ async function replaceCountLines(
       expected_on_hand: line.expected_on_hand,
       actual_count: line.actual_count,
       variance: line.variance,
+      stock_level: line.stock_level,
     })),
   );
 
