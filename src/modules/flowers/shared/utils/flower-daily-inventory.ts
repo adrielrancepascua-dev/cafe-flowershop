@@ -32,6 +32,7 @@ export const DAILY_COUNT_LEVEL_PRODUCT_NAMES = [
   'berries',
   'chamomile',
   'dried flower bouquet',
+  'eucalyptus',
   'fossilized rose',
   'golden rod',
   'jaguar',

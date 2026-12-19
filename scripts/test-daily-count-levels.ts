@@ -14,7 +14,7 @@ import type { FlowerDailyInventoryCount } from '../src/modules/flowers/shared/ty
 
 // Owner's list matches every product name in the live catalog.
 for (const name of [
-  'Aster', "Baby's Breath", 'Baby’s Breath', 'Berries', 'Chamomile', 'Dried Flower Bouquet', 'Fossilized Rose',
+  'Aster', "Baby's Breath", 'Baby’s Breath', 'Berries', 'Chamomile', 'Dried Flower Bouquet', 'Eucalyptus', 'Fossilized Rose',
   'Golden Rod', 'Jaguar', 'Lepidium', 'Malaysian Mums Assorted', 'Misty', 'Parvi', 'Radus',
   'Statice (imported)', 'Statice (local)',
 ]) {
