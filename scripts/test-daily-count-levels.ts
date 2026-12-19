@@ -4,7 +4,10 @@
  */
 import assert from 'node:assert/strict';
 import {
+  buildDailyInventoryBranchSummary,
   buildDailyInventoryWorksheet,
+  canEditSubmittedDailyCount,
+  isDailyCountConfirmed,
   isDailyCountByLevelProduct,
   summarizeDailyInventoryVariances,
 } from '../src/modules/flowers/shared/utils/flower-daily-inventory';
@@ -48,6 +51,7 @@ const base = { system_on_hand: 0, sold_pending_deduction: 0, product_kind: 'flow
 const submitted: FlowerDailyInventoryCount = {
   id: 'c1', branch_id: 'b1', branch_name: 'Dagupan', count_date: '2026-12-20', status: 'submitted',
   submitted_by_id: 'u', submitted_by_name: 'Staff', submitted_at: '', created_at: '',
+  confirmed_by_name: null, confirmed_at: null, sent_back_by_name: null, sent_back_at: null,
   lines: [
     { ...base, id: 'l1', product_id: 'aster-w', product_name: 'Aster', product_flower_type: 'Aster',
       expected_on_hand: 40, actual_count: null, variance: null, stock_level: 'low' },
@@ -82,4 +86,18 @@ assert.equal(isStaffInventoryLockTime(new Date('2026-12-20T15:59:00Z')), true); 
 assert.equal(isStaffInventoryLockTime(new Date('2026-12-20T16:00:00Z')), false); // 12:00 AM
 assert.equal(isStaffInventoryLockTime(new Date('2026-12-20T00:30:00Z')), false); // 8:30 AM
 
-console.log('daily count levels + inventory lock: ok');
+// Staff submit once; edit again only when sent back. Admins can always edit.
+assert.equal(canEditSubmittedDailyCount(null, false), true);
+assert.equal(canEditSubmittedDailyCount(submitted, false), false);
+assert.equal(canEditSubmittedDailyCount(submitted, true), true);
+const sentBack = { ...submitted, sent_back_at: '2026-12-20T11:00:00Z', sent_back_by_name: 'Co-Admin' };
+assert.equal(canEditSubmittedDailyCount(sentBack, false), true);
+const confirmedCount = { ...submitted, confirmed_at: '2026-12-20T11:30:00Z', confirmed_by_name: 'Co-Admin' };
+assert.equal(canEditSubmittedDailyCount(confirmedCount, false), false);
+assert.equal(isDailyCountConfirmed(submitted), false);
+assert.equal(isDailyCountConfirmed(confirmedCount), true);
+const summary = buildDailyInventoryBranchSummary({ branchId: 'b1', branchName: 'Dagupan', countDate: '2026-12-20', submitted: sentBack });
+assert.equal(summary.sent_back, true);
+assert.equal(summary.confirmed_at, null);
+
+console.log('daily count levels + inventory lock + confirmation: ok');

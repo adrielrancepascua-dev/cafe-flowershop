@@ -137,9 +137,14 @@ export default function FlowerReportsPage() {
               `Reports locked — ${access.missingWalkInPhotos} walk-in order(s) still need a finished photo for ${branchLabel}. Upload those photos first.`,
             );
             setShowOrdersLink(true);
-          } else {
+          } else if (!access.dailyInventorySubmitted) {
             setBlockedMessage(
               `Reports locked — submit today’s daily inventory count for ${branchLabel} first.`,
+            );
+            setShowDailyCountLink(true);
+          } else {
+            setBlockedMessage(
+              `Reports locked — today’s daily count for ${branchLabel} is waiting for an admin to check and confirm it.`,
             );
             setShowDailyCountLink(true);
           }

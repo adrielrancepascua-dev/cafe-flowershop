@@ -69,6 +69,31 @@ export function isDailyCountByLevelProduct(productName: string): boolean {
   return LEVEL_PRODUCT_NAME_SET.has(normalizeProductName(productName));
 }
 
+/** Sent back by an admin and not yet resubmitted or confirmed: the branch may edit once. */
+export function isDailyCountSentBack(
+  count: Pick<FlowerDailyInventoryCount, 'sent_back_at' | 'confirmed_at'> | null | undefined,
+): boolean {
+  return Boolean(count?.sent_back_at && !count.confirmed_at);
+}
+
+export function isDailyCountConfirmed(
+  count: Pick<FlowerDailyInventoryCount, 'confirmed_at'> | null | undefined,
+): boolean {
+  return Boolean(count?.confirmed_at);
+}
+
+/** Staff submit once; they can edit again only when an admin sent the count back. */
+export function canEditSubmittedDailyCount(
+  count: Pick<FlowerDailyInventoryCount, 'sent_back_at' | 'confirmed_at'> | null | undefined,
+  isAdmin: boolean,
+): boolean {
+  if (!count) {
+    return true;
+  }
+
+  return isAdmin || isDailyCountSentBack(count);
+}
+
 export function isDailyInventoryCountableRow(row: {
   product_kind: string;
   product_flower_type?: string | null;
@@ -467,6 +492,9 @@ export function buildDailyInventoryBranchSummary(input: {
       submitted: false,
       submitted_at: null,
       submitted_by_name: null,
+      confirmed_at: null,
+      confirmed_by_name: null,
+      sent_back: false,
       match_count: 0,
       short_count: 0,
       extra_count: 0,
@@ -484,6 +512,9 @@ export function buildDailyInventoryBranchSummary(input: {
     submitted: true,
     submitted_at: input.submitted.submitted_at,
     submitted_by_name: input.submitted.submitted_by_name,
+    confirmed_at: input.submitted.confirmed_at ?? null,
+    confirmed_by_name: input.submitted.confirmed_by_name ?? null,
+    sent_back: isDailyCountSentBack(input.submitted),
     ...summarizeDailyInventoryVariances(input.submitted.lines),
   };
 }

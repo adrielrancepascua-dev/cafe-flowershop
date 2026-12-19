@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, Search } from 'lucide-react';
 import { listFlowerBranches } from '../../../../services/flowers/inventory';
 import {
+  confirmDailyInventoryCount,
   getDailyInventoryWorksheet,
   listDailyInventoryBranchSummaries,
+  sendBackDailyInventoryCount,
   submitDailyInventoryCount,
 } from '../../../../services/flowers/inventory/flowers-daily-inventory.service';
 import { useFlowerAuth } from '../../../../lib/auth/FlowerAuthContext';
@@ -19,7 +21,9 @@ import type {
 import FlowerPageHeader from '../../shared/components/FlowerPageHeader';
 import FlowerConfirmDialog from '../components/FlowerConfirmDialog';
 import {
+  canEditSubmittedDailyCount,
   DAILY_STOCK_LEVELS,
+  isDailyCountSentBack,
   dailyStockLevelLabel,
   formatDailyInventoryVariance,
   groupDailyInventoryWorksheetLines,
@@ -126,6 +130,8 @@ export default function FlowerDailyInventoryPage() {
   const [message, setMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reviewAction, setReviewAction] = useState<'confirm' | 'send_back' | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
 
   const effectiveDate = isAdmin ? countDate : todayKey;
   const effectiveBranchId = isAdmin ? selectedBranchId : staffBranchId ?? '';
@@ -224,6 +230,10 @@ export default function FlowerDailyInventoryPage() {
     ? worksheet.lines.filter((line) => line.counted_by_level && !stockLevels[line.product_id])
     : [];
   const canSave = Boolean(worksheet && worksheet.lines.length > 0 && user && showInputs);
+  const submittedCount = worksheet?.submitted ?? null;
+  const canEditSubmitted = canEditSubmittedDailyCount(submittedCount, isAdmin);
+  const sentBack = isDailyCountSentBack(submittedCount);
+  const confirmed = Boolean(submittedCount?.confirmed_at);
 
   function toggleGroup(key: string) {
     setExpandedGroups((current) => {
@@ -315,13 +325,16 @@ export default function FlowerDailyInventoryPage() {
         submittedByName: user.display_name,
         actualCounts: counts,
         stockLevels,
+        actorIsAdmin: isAdmin,
       });
       setConfirmOpen(false);
       setIsEditing(false);
       setMessage(
-        worksheet.submitted
+        isAdmin && worksheet.submitted
           ? 'Daily inventory updated. Stock was not changed.'
-          : 'Daily inventory submitted. Blank items were saved as 0. You can still edit this if needed.',
+          : isAdmin
+            ? 'Daily inventory submitted. Blank items were saved as 0.'
+            : 'Daily count submitted. Blank items were saved as 0. Reports open once an admin confirms it.',
       );
       await loadData();
     } catch (error) {
@@ -329,6 +342,42 @@ export default function FlowerDailyInventoryPage() {
       setConfirmOpen(false);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleReview() {
+    if (!user || !worksheet || !reviewAction) {
+      return;
+    }
+
+    setReviewBusy(true);
+    setErrorMessage('');
+    setMessage('');
+
+    try {
+      if (reviewAction === 'confirm') {
+        await confirmDailyInventoryCount({
+          branchId: worksheet.branch_id,
+          countDate: worksheet.count_date,
+          confirmedById: user.id,
+          confirmedByName: user.display_name,
+        });
+        setMessage(`${worksheet.branch_name} daily count confirmed. Their reports are now open.`);
+      } else {
+        await sendBackDailyInventoryCount({
+          branchId: worksheet.branch_id,
+          countDate: worksheet.count_date,
+          sentBackByName: user.display_name,
+        });
+        setMessage(`Sent back to ${worksheet.branch_name}. They can recount and submit again.`);
+      }
+      setReviewAction(null);
+      await loadData();
+    } catch (error) {
+      setErrorMessage(extractSupabaseErrorMessage(error, 'Failed to update the daily count.'));
+      setReviewAction(null);
+    } finally {
+      setReviewBusy(false);
     }
   }
 
@@ -410,10 +459,22 @@ export default function FlowerDailyInventoryPage() {
                   <div>
                     <p className="font-semibold text-brand-dark">{summary.branch_name}</p>
                     {summary.submitted ? (
-                      <p className="mt-1 text-xs text-brand-brown/65">
-                        Submitted {summary.submitted_at ? formatSubmittedAt(summary.submitted_at) : ''}
-                        {summary.submitted_by_name ? ` · ${summary.submitted_by_name}` : ''}
-                      </p>
+                      <>
+                        <p className="mt-1 text-xs text-brand-brown/65">
+                          Submitted {summary.submitted_at ? formatSubmittedAt(summary.submitted_at) : ''}
+                          {summary.submitted_by_name ? ` · ${summary.submitted_by_name}` : ''}
+                        </p>
+                        {summary.confirmed_at ? (
+                          <p className="mt-1 text-xs font-semibold text-emerald-800">
+                            Confirmed {formatSubmittedAt(summary.confirmed_at)}
+                            {summary.confirmed_by_name ? ` · ${summary.confirmed_by_name}` : ''}
+                          </p>
+                        ) : summary.sent_back ? (
+                          <p className="mt-1 text-xs font-semibold text-red-700">Sent back for recount</p>
+                        ) : (
+                          <p className="mt-1 text-xs font-semibold text-amber-800">Waiting for your confirmation</p>
+                        )}
+                      </>
                     ) : (
                       <p className="mt-1 text-xs font-semibold text-amber-800">Not submitted</p>
                     )}
@@ -444,11 +505,34 @@ export default function FlowerDailyInventoryPage() {
       ) : worksheet ? (
         <>
           {worksheet.submitted ? (
-            <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <p className="text-sm font-semibold text-emerald-900">Submitted</p>
-              <p className="mt-1 text-sm text-emerald-900/80">
+            <div
+              className={`mt-5 rounded-2xl border p-4 ${
+                sentBack ? 'border-red-200 bg-red-50/70' : 'border-emerald-200 bg-emerald-50/70'
+              }`}
+            >
+              <p className={`text-sm font-semibold ${sentBack ? 'text-red-900' : 'text-emerald-900'}`}>
+                {sentBack ? 'Sent back for recount' : 'Submitted'}
+              </p>
+              <p className={`mt-1 text-sm ${sentBack ? 'text-red-900/80' : 'text-emerald-900/80'}`}>
                 {worksheet.submitted.submitted_by_name} · {formatSubmittedAt(worksheet.submitted.submitted_at)}
               </p>
+              {confirmed ? (
+                <p className="mt-2 inline-flex rounded-full border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                  Confirmed by {worksheet.submitted.confirmed_by_name} ·{' '}
+                  {formatSubmittedAt(worksheet.submitted.confirmed_at as string)}
+                </p>
+              ) : sentBack ? (
+                <p className="mt-2 text-sm text-red-900/85">
+                  {worksheet.submitted.sent_back_by_name ?? 'An admin'} sent this back.{' '}
+                  {isAdmin
+                    ? 'The branch can recount and submit again.'
+                    : 'Please recount, tap Recount below, fix the numbers and submit again.'}
+                </p>
+              ) : (
+                <p className="mt-2 inline-flex rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                  {isAdmin ? 'Waiting for your confirmation' : 'Waiting for admin to confirm · Reports open after'}
+                </p>
+              )}
               {isAdmin ? (
                 <p className="mt-2 text-sm text-brand-brown/75">
                   Expected already subtracts today’s completed sales even if deduct has not landed yet. Stock is not
@@ -457,15 +541,31 @@ export default function FlowerDailyInventoryPage() {
                 </p>
               ) : null}
               <div className="mt-3 flex flex-wrap gap-2">
-                {isEditing ? (
-                  <button type="button" className="flower-btn-secondary text-sm" onClick={cancelEditing}>
-                    Cancel edit
+                {isAdmin && !confirmed && !isEditing ? (
+                  <button type="button" className="flower-btn-primary text-sm" onClick={() => setReviewAction('confirm')}>
+                    Confirm count
                   </button>
-                ) : (
-                  <button type="button" className="flower-btn-secondary text-sm" onClick={startEditing}>
-                    Edit counts
+                ) : null}
+                {isAdmin && !confirmed && !sentBack && !isEditing ? (
+                  <button
+                    type="button"
+                    className="flower-btn-secondary text-sm"
+                    onClick={() => setReviewAction('send_back')}
+                  >
+                    Send back for recount
                   </button>
-                )}
+                ) : null}
+                {canEditSubmitted ? (
+                  isEditing ? (
+                    <button type="button" className="flower-btn-secondary text-sm" onClick={cancelEditing}>
+                      Cancel edit
+                    </button>
+                  ) : (
+                    <button type="button" className="flower-btn-secondary text-sm" onClick={startEditing}>
+                      {isAdmin ? 'Edit counts' : 'Recount'}
+                    </button>
+                  )
+                ) : null}
                 {isAdmin ? (
                   <Link to="/dashboard/flowers/inventory" className="inline-flex items-center text-sm font-semibold text-brand-brown">
                     Open Inventory to adjust →
@@ -476,8 +576,8 @@ export default function FlowerDailyInventoryPage() {
           ) : (
             <p className="mt-5 text-sm text-brand-brown/70">
               Tap a flower to expand its colors. Leave a count blank if it is 0 — it still submits. For fillers and some
-              flowers, tap out of stock, low, or well-stocked instead. You can edit after submit if someone sent it too
-              early.
+              flowers, tap out of stock, low, or well-stocked instead. Check everything before you submit — you can’t
+              edit it after. An admin will check and confirm it.
             </p>
           )}
 
@@ -646,15 +746,34 @@ export default function FlowerDailyInventoryPage() {
         open={confirmOpen}
         title={worksheet?.submitted ? 'Save edited count?' : 'Submit daily count?'}
         message={
-          worksheet?.submitted
+          isAdmin && worksheet?.submitted
             ? 'This updates the submitted count. Blank items will be saved as 0. Stock will not change automatically.'
-            : 'Blank items will be saved as 0. You can edit this later if it was submitted too early. Stock will not change automatically.'
+            : isAdmin
+              ? 'Blank items will be saved as 0. Stock will not change automatically.'
+              : 'Blank items will be saved as 0. You can’t edit this after submitting, so check your counts first. An admin will confirm it before Reports open.'
         }
         confirmLabel={submitting ? 'Saving…' : worksheet?.submitted ? 'Save count' : 'Submit count'}
         cancelLabel="Go back"
         busy={submitting}
         onConfirm={() => void handleSubmit()}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      <FlowerConfirmDialog
+        open={reviewAction !== null}
+        title={reviewAction === 'confirm' ? 'Confirm this daily count?' : 'Send back for recount?'}
+        message={
+          reviewAction === 'confirm'
+            ? `You checked ${worksheet?.branch_name ?? 'this branch'}’s count. Confirming opens their Reports for today.`
+            : `${worksheet?.branch_name ?? 'The branch'} will be able to edit and submit the count again. Their Reports stay locked until you confirm.`
+        }
+        confirmLabel={
+          reviewBusy ? 'Saving…' : reviewAction === 'confirm' ? 'Confirm count' : 'Send back'
+        }
+        cancelLabel="Go back"
+        busy={reviewBusy}
+        onConfirm={() => void handleReview()}
+        onCancel={() => setReviewAction(null)}
       />
     </div>
   );

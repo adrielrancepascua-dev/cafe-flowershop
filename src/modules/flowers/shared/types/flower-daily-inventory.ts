@@ -27,6 +27,12 @@ export interface FlowerDailyInventoryCount {
   submitted_by_name: string;
   submitted_at: string;
   created_at: string;
+  /** Set when an admin / co-admin has checked and confirmed the count. */
+  confirmed_by_name: string | null;
+  confirmed_at: string | null;
+  /** Set when an admin sent the count back so the branch can recount once. */
+  sent_back_by_name: string | null;
+  sent_back_at: string | null;
   lines: FlowerDailyInventoryCountLine[];
 }
 
@@ -61,6 +67,9 @@ export interface FlowerDailyInventoryBranchSummary {
   submitted: boolean;
   submitted_at: string | null;
   submitted_by_name: string | null;
+  confirmed_at: string | null;
+  confirmed_by_name: string | null;
+  sent_back: boolean;
   match_count: number;
   short_count: number;
   extra_count: number;
@@ -77,6 +86,8 @@ export interface SubmitFlowerDailyInventoryInput {
   submittedByName: string;
   actualCounts: Record<string, number>;
   stockLevels?: Record<string, FlowerDailyStockLevel>;
+  /** Admins and co-admins may edit a submitted count; staff only after it was sent back. */
+  actorIsAdmin?: boolean;
 }
 
 export interface ListFlowerDailyInventoryCountsOptions {

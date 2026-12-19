@@ -8,7 +8,9 @@ import type {
 import {
   buildDailyInventoryBranchSummary,
   buildDailyInventoryWorksheet,
+  canEditSubmittedDailyCount,
   computeDailyInventoryVariance,
+  isDailyCountConfirmed,
   isDailyStockLevel,
   parseDailyInventoryCountInput,
 } from '../../../modules/flowers/shared/utils/flower-daily-inventory';
@@ -16,7 +18,9 @@ import { getFlowerStorageMode, shouldUseFlowerSupabase } from '../storage-mode';
 import { listFlowerOrders } from '../orders/flowers-orders.service';
 import { listFlowerBranches, listFlowerInventoryMovements, listFlowerInventoryStock } from './flowers-inventory.service';
 import {
+  confirmDailyInventoryCountLocal,
   getDailyInventoryCountLocal,
+  sendBackDailyInventoryCountLocal,
   listDailyInventoryCountsLocal,
   saveDailyInventoryCountLocal,
 } from './flowers-daily-inventory.local';
@@ -123,6 +127,54 @@ export async function listDailyInventoryBranchSummaries(options: {
     );
 }
 
+export async function isDailyInventoryConfirmed(branchId: string, countDate: string): Promise<boolean> {
+  const count = await getDailyInventoryCount(branchId, countDate);
+  return isDailyCountConfirmed(count);
+}
+
+async function requireSubmittedCount(branchId: string, countDate: string): Promise<FlowerDailyInventoryCount> {
+  const count = await getDailyInventoryCount(branchId, countDate);
+  if (!count) {
+    throw new Error('This branch has not submitted a daily count yet.');
+  }
+  return count;
+}
+
+export async function confirmDailyInventoryCount(input: {
+  branchId: string;
+  countDate: string;
+  confirmedById: string;
+  confirmedByName: string;
+}): Promise<FlowerDailyInventoryCount> {
+  const count = await requireSubmittedCount(input.branchId, input.countDate);
+  const payload = { countId: count.id, confirmedById: input.confirmedById, confirmedByName: input.confirmedByName };
+
+  return withDailyInventoryStorage(
+    async () => {
+      const { confirmDailyInventoryCountSupabase } = await import('./flowers-daily-inventory.supabase');
+      return confirmDailyInventoryCountSupabase(payload);
+    },
+    () => confirmDailyInventoryCountLocal(payload),
+  );
+}
+
+export async function sendBackDailyInventoryCount(input: {
+  branchId: string;
+  countDate: string;
+  sentBackByName: string;
+}): Promise<FlowerDailyInventoryCount> {
+  const count = await requireSubmittedCount(input.branchId, input.countDate);
+  const payload = { countId: count.id, sentBackByName: input.sentBackByName };
+
+  return withDailyInventoryStorage(
+    async () => {
+      const { sendBackDailyInventoryCountSupabase } = await import('./flowers-daily-inventory.supabase');
+      return sendBackDailyInventoryCountSupabase(payload);
+    },
+    () => sendBackDailyInventoryCountLocal(payload),
+  );
+}
+
 export async function isDailyInventorySubmitted(branchId: string, countDate: string): Promise<boolean> {
   const count = await getDailyInventoryCount(branchId, countDate);
   return Boolean(count);
@@ -138,6 +190,12 @@ export async function submitDailyInventoryCount(
 
   if (worksheet.lines.length === 0) {
     throw new Error('No flowers or gift items to count for this branch.');
+  }
+
+  if (worksheet.submitted && !canEditSubmittedDailyCount(worksheet.submitted, Boolean(input.actorIsAdmin))) {
+    throw new Error(
+      'Today’s count was already submitted. Ask an admin to send it back if it needs a recount.',
+    );
   }
 
   const lines = worksheet.lines.map((line) => {

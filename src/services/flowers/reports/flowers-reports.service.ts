@@ -70,9 +70,10 @@ export type StaffReportsAccessResult = {
   totalOrders: number;
   missingWalkInPhotos: number;
   dailyInventorySubmitted: boolean;
+  dailyInventoryConfirmed: boolean;
 };
 
-/** Staff can open reports only after confirming incoming transfers, closing the day, uploading walk-in photos, and submitting daily inventory. */
+/** Staff can open reports only after confirming incoming transfers, closing the day, uploading walk-in photos, and having today's daily count confirmed by an admin. */
 export async function getStaffReportsAccess(
   reportDate: string,
   branchId?: string,
@@ -84,6 +85,7 @@ export async function getStaffReportsAccess(
     totalOrders: 0,
     missingWalkInPhotos: 0,
     dailyInventorySubmitted: false,
+    dailyInventoryConfirmed: false,
   };
 
   const todayKey = toDateKey(new Date());
@@ -147,16 +149,21 @@ export async function getStaffReportsAccess(
     };
   }
 
-  const { isDailyInventorySubmitted } = await import('../inventory/flowers-daily-inventory.service');
-  const dailyInventorySubmitted = await isDailyInventorySubmitted(branchId, reportDate);
+  const { getDailyInventoryCount } = await import('../inventory/flowers-daily-inventory.service');
+  const { isDailyCountConfirmed } = await import('../../../modules/flowers/shared/utils/flower-daily-inventory');
+  const dailyCount = await getDailyInventoryCount(branchId, reportDate);
+  const dailyInventorySubmitted = Boolean(dailyCount);
+  // Reports open only after an admin / co-admin has checked and confirmed today's count.
+  const dailyInventoryConfirmed = isDailyCountConfirmed(dailyCount);
 
   return {
-    allowed: dailyInventorySubmitted,
+    allowed: dailyInventoryConfirmed,
     pendingIncomingTransfers: 0,
     openOrders: status.open_orders,
     totalOrders: status.total_orders,
     missingWalkInPhotos: 0,
     dailyInventorySubmitted,
+    dailyInventoryConfirmed,
   };
 }
 

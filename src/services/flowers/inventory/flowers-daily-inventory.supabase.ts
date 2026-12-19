@@ -9,6 +9,9 @@ import type {
 import { listFlowerBranchesSupabase } from './flowers-inventory.supabase';
 import { isDailyStockLevel } from '../../../modules/flowers/shared/utils/flower-daily-inventory';
 
+const COUNT_SELECT =
+  'id, branch_id, count_date, status, submitted_by_id, submitted_by_name, submitted_at, created_at, confirmed_by_name, confirmed_at, sent_back_by_name, sent_back_at';
+
 type CountDbRow = {
   id: string;
   branch_id: string;
@@ -18,6 +21,10 @@ type CountDbRow = {
   submitted_by_name: string;
   submitted_at: string;
   created_at: string;
+  confirmed_by_name?: string | null;
+  confirmed_at?: string | null;
+  sent_back_by_name?: string | null;
+  sent_back_at?: string | null;
 };
 
 type CountLineDbRow = {
@@ -107,6 +114,10 @@ async function attachLines(
     submitted_by_name: count.submitted_by_name,
     submitted_at: count.submitted_at,
     created_at: count.created_at,
+    confirmed_by_name: count.confirmed_by_name ?? null,
+    confirmed_at: count.confirmed_at ?? null,
+    sent_back_by_name: count.sent_back_by_name ?? null,
+    sent_back_at: count.sent_back_at ?? null,
     lines: linesByCountId.get(count.id) ?? [],
   }));
 }
@@ -118,7 +129,7 @@ export async function getDailyInventoryCountSupabase(
   const supabase = await requireAuthenticatedSupabaseClient();
   const { data, error } = await supabase
     .from('flower_daily_inventory_counts')
-    .select('id, branch_id, count_date, status, submitted_by_id, submitted_by_name, submitted_at, created_at')
+    .select(COUNT_SELECT)
     .eq('branch_id', branchId)
     .eq('count_date', countDate)
     .maybeSingle();
@@ -143,7 +154,7 @@ export async function listDailyInventoryCountsSupabase(
   const supabase = await requireAuthenticatedSupabaseClient();
   let query = supabase
     .from('flower_daily_inventory_counts')
-    .select('id, branch_id, count_date, status, submitted_by_id, submitted_by_name, submitted_at, created_at')
+    .select(COUNT_SELECT)
     .order('count_date', { ascending: false });
 
   if (options.branchId) {
@@ -217,9 +228,12 @@ export async function saveDailyInventoryCountSupabase(input: {
         submitted_by_id: input.submittedById,
         submitted_by_name: input.submittedByName,
         submitted_at: new Date().toISOString(),
+        // A resubmitted recount goes back to waiting for confirmation.
+        sent_back_at: null,
+        sent_back_by_name: null,
       })
       .eq('id', existing.id)
-      .select('id, branch_id, count_date, status, submitted_by_id, submitted_by_name, submitted_at, created_at')
+      .select(COUNT_SELECT)
       .single();
 
     if (error || !data) {
@@ -246,7 +260,7 @@ export async function saveDailyInventoryCountSupabase(input: {
       submitted_by_id: input.submittedById,
       submitted_by_name: input.submittedByName,
     })
-    .select('id, branch_id, count_date, status, submitted_by_id, submitted_by_name, submitted_at, created_at')
+    .select(COUNT_SELECT)
     .single();
 
   if (error || !data) {
@@ -274,6 +288,72 @@ export async function saveDailyInventoryCountSupabase(input: {
     submitted_by_name: countRow.submitted_by_name,
     submitted_at: countRow.submitted_at,
     created_at: countRow.created_at,
+    confirmed_by_name: null,
+    confirmed_at: null,
+    sent_back_by_name: null,
+    sent_back_at: null,
     lines: [],
   };
+}
+
+async function updateCountReview(
+  countId: string,
+  patch: Record<string, string | null>,
+  failMessage: string,
+): Promise<FlowerDailyInventoryCount> {
+  const supabase = await requireAuthenticatedSupabaseClient();
+  const { data, error } = await supabase
+    .from('flower_daily_inventory_counts')
+    .update(patch)
+    .eq('id', countId)
+    .select(COUNT_SELECT)
+    .single();
+
+  if (error || !data) {
+    throw toServiceError(error, failMessage);
+  }
+
+  const branches = await listFlowerBranchesSupabase();
+  const branchNames = new Map(branches.map((branch) => [branch.id, branch.name]));
+  const [count] = await attachLines([data as CountDbRow], branchNames);
+  if (!count) {
+    throw new Error(failMessage);
+  }
+
+  return count;
+}
+
+export async function confirmDailyInventoryCountSupabase(input: {
+  countId: string;
+  confirmedById: string;
+  confirmedByName: string;
+}): Promise<FlowerDailyInventoryCount> {
+  return updateCountReview(
+    input.countId,
+    {
+      confirmed_by_id: input.confirmedById,
+      confirmed_by_name: input.confirmedByName,
+      confirmed_at: new Date().toISOString(),
+      sent_back_at: null,
+      sent_back_by_name: null,
+    },
+    'Failed to confirm daily count. Run supabase/add_daily_count_confirmation.sql if the columns are missing.',
+  );
+}
+
+export async function sendBackDailyInventoryCountSupabase(input: {
+  countId: string;
+  sentBackByName: string;
+}): Promise<FlowerDailyInventoryCount> {
+  return updateCountReview(
+    input.countId,
+    {
+      sent_back_by_name: input.sentBackByName,
+      sent_back_at: new Date().toISOString(),
+      confirmed_by_id: null,
+      confirmed_by_name: null,
+      confirmed_at: null,
+    },
+    'Failed to send the daily count back.',
+  );
 }

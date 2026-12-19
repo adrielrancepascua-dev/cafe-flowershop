@@ -91,6 +91,10 @@ export async function saveDailyInventoryCountLocal(input: {
     submitted_by_name: input.submittedByName,
     submitted_at: now,
     created_at: existing?.created_at ?? now,
+    confirmed_by_name: existing?.confirmed_by_name ?? null,
+    confirmed_at: existing?.confirmed_at ?? null,
+    sent_back_by_name: null,
+    sent_back_at: null,
     lines: input.lines.map((line, index) => ({
       ...line,
       id: `${countId}-line-${index + 1}`,
@@ -104,4 +108,45 @@ export async function saveDailyInventoryCountLocal(input: {
     ),
   ]);
   return count;
+}
+
+function updateCountLocal(
+  countId: string,
+  patch: Partial<FlowerDailyInventoryCount>,
+): FlowerDailyInventoryCount {
+  const counts = readCountsFromStorage();
+  const index = counts.findIndex((count) => count.id === countId);
+  if (index === -1) {
+    throw new Error('Daily count not found.');
+  }
+
+  const next = { ...counts[index], ...patch };
+  counts[index] = next;
+  writeCountsToStorage(counts);
+  return next;
+}
+
+export async function confirmDailyInventoryCountLocal(input: {
+  countId: string;
+  confirmedById: string;
+  confirmedByName: string;
+}): Promise<FlowerDailyInventoryCount> {
+  return updateCountLocal(input.countId, {
+    confirmed_by_name: input.confirmedByName,
+    confirmed_at: new Date().toISOString(),
+    sent_back_by_name: null,
+    sent_back_at: null,
+  });
+}
+
+export async function sendBackDailyInventoryCountLocal(input: {
+  countId: string;
+  sentBackByName: string;
+}): Promise<FlowerDailyInventoryCount> {
+  return updateCountLocal(input.countId, {
+    sent_back_by_name: input.sentBackByName,
+    sent_back_at: new Date().toISOString(),
+    confirmed_by_name: null,
+    confirmed_at: null,
+  });
 }
