@@ -670,16 +670,120 @@ const ACTION_DONE: Record<OnlineOrderAction, string> = {
   reopen: 're-opened',
 };
 
+/** The customer website: it lists what can be limited and how much active orders use. */
+const ONLINE_SHOP_URL = String(import.meta.env.VITE_ONLINE_SHOP_URL || 'https://customerfacing.vercel.app').replace(/\/+$/, '');
+
+type StockItem = { key: string; label: string; group: 'bouquet' | 'addon'; unit: 'orders' | 'stems' | 'pcs' };
+type StockInfo = { items: StockItem[]; usage: Record<string, number> };
+
+function groupTitle(item: StockItem): string {
+  if (item.group === 'addon') return item.unit === 'stems' ? 'Add-on flowers (stems)' : 'Add-ons';
+  return item.label.split(' · ')[0].replace(' (any option)', '');
+}
+
+function StockLimitsSection({
+  info,
+  error,
+  values,
+  onChange,
+}: {
+  info: StockInfo | null;
+  error: string;
+  values: Record<string, string>;
+  onChange: (key: string, value: string) => void;
+}) {
+  if (error) {
+    return <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{error}</p>;
+  }
+  if (!info) {
+    return <div className="mt-2 h-24 animate-pulse rounded-xl bg-brand-beige/40" />;
+  }
+
+  const groups = new Map<string, StockItem[]>();
+  for (const item of info.items) {
+    const title = groupTitle(item);
+    groups.set(title, [...(groups.get(title) ?? []), item]);
+  }
+
+  return (
+    <div className="mt-2 space-y-2">
+      {[...groups.entries()].map(([title, items]) => {
+        const limitedCount = items.filter((item) => (values[item.key] ?? '') !== '').length;
+        return (
+          <details key={title} className="group rounded-xl border border-brand-muted/50 bg-white">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-semibold text-brand-dark [&::-webkit-details-marker]:hidden">
+              <span>{title}</span>
+              <span className="text-xs font-normal text-brand-brown/70">
+                {limitedCount > 0 ? `${limitedCount} limited` : 'No limits'} · tap to{' '}
+                <span className="group-open:hidden">open</span>
+                <span className="hidden group-open:inline">close</span>
+              </span>
+            </summary>
+            <ul className="space-y-2 border-t border-brand-muted/30 px-3.5 py-3">
+              {items.map((item) => {
+                const used = info.usage[item.key] ?? 0;
+                const raw = values[item.key] ?? '';
+                const limit = raw === '' ? null : Number(raw);
+                const soldOut = limit !== null && used >= limit;
+                const name = item.group === 'bouquet' ? item.label.split(' · ')[1] ?? 'All options together' : item.label.replace(' (add-on stems)', '');
+                return (
+                  <li key={item.key} className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-brand-dark">{name}</p>
+                      <p className="text-xs text-brand-brown/65">
+                        {used} {item.unit === 'stems' ? 'stems' : item.unit === 'pcs' ? 'pcs' : 'orders'} taken
+                        {limit !== null ? ` · ${Math.max(0, limit - used)} left` : ''}
+                        {soldOut ? <span className="ml-1 font-semibold text-red-700">· Sold out</span> : null}
+                      </p>
+                    </div>
+                    <input
+                      className="flower-input w-24 shrink-0 text-center"
+                      inputMode="numeric"
+                      placeholder="No limit"
+                      aria-label={`Limit for ${item.label}`}
+                      value={raw}
+                      onChange={(event) => onChange(item.key, event.target.value.replace(/\D/g, ''))}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
 function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName: string }) {
   const [settings, setSettings] = useState<Partial<OnlineShopSettings> | null>(null);
   const [datesText, setDatesText] = useState('');
   const [cutoffLocal, setCutoffLocal] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [stockInfo, setStockInfo] = useState<StockInfo | null>(null);
+  const [stockError, setStockError] = useState('');
+  const [limitValues, setLimitValues] = useState<Record<string, string>>({});
+
+  async function loadStockInfo() {
+    try {
+      const response = await fetch(`${ONLINE_SHOP_URL}/api/stock`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(String(response.status));
+      const data = (await response.json()) as StockInfo;
+      setStockInfo({ items: data.items ?? [], usage: data.usage ?? {} });
+      setStockError('');
+    } catch {
+      setStockError('Could not load the bouquet list from the website. Limits are unchanged; try again in a moment.');
+    }
+  }
 
   useEffect(() => {
+    void loadStockInfo();
     void getOnlineShopSettings().then((value) => {
       setSettings(value);
+      setLimitValues(
+        Object.fromEntries(Object.entries(value.stockLimits ?? {}).map(([key, limit]) => [key, String(limit)])),
+      );
       setDatesText((value.fulfillmentDates ?? []).join(', '));
       if (value.cutoffAt) {
         const local = new Date(new Date(value.cutoffAt).getTime() + 8 * 3_600_000).toISOString().slice(0, 16);
@@ -712,10 +816,19 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
         confirmTargetHours: Math.max(1, Number(settings?.confirmTargetHours) || 12),
         capOverrides: settings?.capOverrides ?? {},
       };
+      // Only touch the limits when the list loaded, so a failed load never wipes them.
+      if (stockInfo) {
+        patch.stockLimits = Object.fromEntries(
+          Object.entries(limitValues)
+            .filter(([, value]) => value !== '')
+            .map(([key, value]) => [key, Math.max(0, Number(value))]),
+        );
+      }
       if (cutoffLocal) patch.cutoffAt = `${cutoffLocal}:00+08:00`;
       const saved = await saveOnlineShopSettings(patch, actorName);
       setSettings(saved);
       setMessage('Saved. The website picks this up within a minute.');
+      void loadStockInfo();
     } catch (caught) {
       setMessage(extractSupabaseErrorMessage(caught, 'Could not save settings.'));
     } finally {
@@ -792,6 +905,19 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
             onChange={(event) => update({ confirmTargetHours: Number(event.target.value.replace(/\D/g, '')) })}
           />
         </label>
+      </div>
+      <div className="mt-5">
+        <h4 className="text-sm font-semibold text-brand-dark">Limited bouquets &amp; add-on stock</h4>
+        <p className="mt-1 text-xs text-brand-brown/70">
+          One total for all branches, for the whole event. An order takes a slot when it is placed and gives it back if it
+          is cancelled or expires. Leave blank for no limit; 0 means sold out.
+        </p>
+        <StockLimitsSection
+          info={stockInfo}
+          error={stockError}
+          values={limitValues}
+          onChange={(key, value) => setLimitValues((current) => ({ ...current, [key]: value }))}
+        />
       </div>
       {message ? <p className="mt-3 text-sm text-brand-brown">{message}</p> : null}
       <button type="button" className="flower-btn-primary mt-4 w-full sm:w-auto" disabled={busy} onClick={() => void save()}>

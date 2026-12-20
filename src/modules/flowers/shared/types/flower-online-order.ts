@@ -132,6 +132,11 @@ export interface OnlineShopSettings {
   downpaymentPercent: number;
   paymentWindowHours: number;
   confirmTargetHours: number;
+  /**
+   * Limited bouquets and add-on stock, one total for all branches (the website's
+   * shared/stock.ts explains the keys). Missing key = no limit.
+   */
+  stockLimits?: Record<string, number>;
 }
 
 /** Pending orders older than this are flagged against the 12-hour target. */
