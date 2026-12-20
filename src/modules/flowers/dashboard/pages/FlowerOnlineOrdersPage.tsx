@@ -755,9 +755,75 @@ function StockLimitsSection({
   );
 }
 
+function formatEventDate(dateKey: string): string {
+  return new Date(`${dateKey}T12:00:00+08:00`).toLocaleDateString('en-PH', {
+    timeZone: 'Asia/Manila',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+/** Pick dates from a calendar; each chosen date shows as a chip that can be removed. */
+function EventDatesPicker({ dates, onChange }: { dates: string[]; onChange: (dates: string[]) => void }) {
+  const [draft, setDraft] = useState('');
+
+  function addDate(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || dates.includes(value)) {
+      setDraft('');
+      return;
+    }
+    onChange([...dates, value].sort());
+    setDraft('');
+  }
+
+  return (
+    <div className="sm:col-span-2">
+      <span className="mb-1.5 block text-sm font-medium text-brand-brown">Pickup / delivery dates</span>
+      <div className="flex flex-wrap gap-2">
+        {dates.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-brand-muted/60 px-3 py-2 text-sm text-brand-brown/60">
+            No dates yet. Add at least one.
+          </p>
+        ) : (
+          dates.map((date) => (
+            <span
+              key={date}
+              className="inline-flex items-center gap-1.5 rounded-full border border-brand-brown/25 bg-brand-beige/50 py-1.5 pl-3 pr-1.5 text-sm font-medium text-brand-dark"
+            >
+              {formatEventDate(date)}
+              <button
+                type="button"
+                onClick={() => onChange(dates.filter((value) => value !== date))}
+                className="rounded-full p-1 text-brand-brown hover:bg-white"
+                aria-label={`Remove ${formatEventDate(date)}`}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ))
+        )}
+      </div>
+      <div className="mt-2 flex gap-2">
+        <input
+          type="date"
+          className="flower-input max-w-[200px]"
+          value={draft}
+          aria-label="Date to add"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="button" className="flower-btn-secondary shrink-0 text-sm" disabled={!draft} onClick={() => addDate(draft)}>
+          Add date
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName: string }) {
   const [settings, setSettings] = useState<Partial<OnlineShopSettings> | null>(null);
-  const [datesText, setDatesText] = useState('');
+  const [dates, setDates] = useState<string[]>([]);
   const [cutoffLocal, setCutoffLocal] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -784,7 +850,7 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
       setLimitValues(
         Object.fromEntries(Object.entries(value.stockLimits ?? {}).map(([key, limit]) => [key, String(limit)])),
       );
-      setDatesText((value.fulfillmentDates ?? []).join(', '));
+      setDates([...(value.fulfillmentDates ?? [])].sort());
       if (value.cutoffAt) {
         const local = new Date(new Date(value.cutoffAt).getTime() + 8 * 3_600_000).toISOString().slice(0, 16);
         setCutoffLocal(local);
@@ -799,10 +865,10 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
   const update = (patch: Partial<OnlineShopSettings>) => setSettings((current) => ({ ...current, ...patch }));
 
   async function save() {
-    const dates = datesText
-      .split(/[,\s]+/)
-      .map((value) => value.trim())
-      .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value));
+    if (dates.length === 0) {
+      setMessage('Add at least one pickup / delivery date.');
+      return;
+    }
     setBusy(true);
     setMessage('');
     try {
@@ -865,10 +931,7 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
           <span className="mb-1.5 block text-sm font-medium text-brand-brown">Order cutoff (PH time)</span>
           <input type="datetime-local" className="flower-input" value={cutoffLocal} onChange={(event) => setCutoffLocal(event.target.value)} />
         </label>
-        <label className="block sm:col-span-2">
-          <span className="mb-1.5 block text-sm font-medium text-brand-brown">Pickup / delivery dates (YYYY-MM-DD, comma separated)</span>
-          <input className="flower-input" value={datesText} onChange={(event) => setDatesText(event.target.value)} />
-        </label>
+        <EventDatesPicker dates={dates} onChange={setDates} />
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-brand-brown">Orders per branch per day</span>
           <input
