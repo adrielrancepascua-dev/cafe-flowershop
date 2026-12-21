@@ -130,6 +130,9 @@ export default function FlowerDailyInventoryPage() {
   const [message, setMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Set after a submit attempt with unpicked stock levels: those rows are highlighted.
+  const [showMissing, setShowMissing] = useState(false);
+  const [scrollToProductId, setScrollToProductId] = useState<string | null>(null);
   const [reviewAction, setReviewAction] = useState<'confirm' | 'send_back' | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
 
@@ -185,6 +188,7 @@ export default function FlowerDailyInventoryPage() {
       setSearchQuery('');
       setExpandedGroups(new Set());
       setStockLevels(levelsFromLines(nextWorksheet.lines));
+      setShowMissing(false);
       setActualCounts(() => {
         const next: Record<string, string> = {};
         for (const line of nextWorksheet.lines) {
@@ -288,18 +292,33 @@ export default function FlowerDailyInventoryPage() {
 
   function openConfirm() {
     if (missingLevelLines.length > 0) {
-      const first = missingLevelLines[0];
-      setErrorMessage(
-        `Pick out of stock, low, or well-stocked for ${missingLevelLines.length} item${
-          missingLevelLines.length === 1 ? '' : 's'
-        } first (for example ${first.product_name} · ${first.product_color}).`,
-      );
+      // Open every group that still has an unpicked item, highlight them, and jump to the first one.
+      const missingIds = new Set(missingLevelLines.map((line) => line.product_id));
+      const groupsToOpen = groupDailyInventoryWorksheetLines(worksheet?.lines ?? [])
+        .filter((group) => group.lines.some((line) => missingIds.has(line.product_id)))
+        .map((group) => group.key);
+      setSearchQuery('');
+      setExpandedGroups((current) => new Set([...current, ...groupsToOpen]));
+      setShowMissing(true);
+      setErrorMessage('');
+      setScrollToProductId(missingLevelLines[0].product_id);
       return;
     }
 
+    setShowMissing(false);
     setErrorMessage('');
     setConfirmOpen(true);
   }
+
+  useEffect(() => {
+    if (!scrollToProductId) {
+      return;
+    }
+    document
+      .getElementById(`daily-line-${scrollToProductId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setScrollToProductId(null);
+  }, [scrollToProductId, expandedGroups]);
 
   async function handleSubmit() {
     if (!user || !worksheet || !canSave) {
@@ -602,9 +621,17 @@ export default function FlowerDailyInventoryPage() {
                 const expanded = isGroupExpanded(group.key);
                 const panelId = `daily-count-${group.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
                 const enteredInGroup = group.lines.filter(isLineEntered).length;
+                const missingInGroup = showInputs
+                  ? group.lines.filter((line) => line.counted_by_level && !stockLevels[line.product_id]).length
+                  : 0;
 
                 return (
-                  <section key={group.key} className="rounded-2xl border border-brand-muted/40 bg-white">
+                  <section
+                    key={group.key}
+                    className={`rounded-2xl border bg-white ${
+                      showMissing && missingInGroup > 0 ? 'border-red-300' : 'border-brand-muted/40'
+                    }`}
+                  >
                     <button
                       type="button"
                       aria-expanded={expanded}
@@ -619,7 +646,14 @@ export default function FlowerDailyInventoryPage() {
                         aria-hidden
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-brand-dark">{group.title}</p>
+                        <p className="font-semibold text-brand-dark">
+                          {group.title}
+                          {showMissing && missingInGroup > 0 ? (
+                            <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
+                              {missingInGroup} to pick
+                            </span>
+                          ) : null}
+                        </p>
                         <p className="mt-0.5 text-xs text-brand-brown/65">
                           {group.lines.length} variant{group.lines.length === 1 ? '' : 's'}
                           {showInputs ? ` · ${enteredInGroup} entered` : ''}
@@ -629,13 +663,22 @@ export default function FlowerDailyInventoryPage() {
                     </button>
                     {expanded ? (
                       <ul id={panelId} className="space-y-2 border-t border-brand-muted/30 px-4 py-3">
-                        {group.lines.map((line) => (
+                        {group.lines.map((line) => {
+                          const isMissing =
+                            showMissing && showInputs && line.counted_by_level && !stockLevels[line.product_id];
+                          return (
                           <li
                             key={line.product_id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-muted/30 bg-brand-cream/15 px-3 py-2.5"
+                            id={`daily-line-${line.product_id}`}
+                            className={`flex scroll-mt-24 flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${
+                              isMissing ? 'border-red-300 bg-red-50' : 'border-brand-muted/30 bg-brand-cream/15'
+                            }`}
                           >
                             <div className="min-w-0 flex-1">
                               <WorksheetLineLabel line={line} />
+                              {isMissing ? (
+                                <p className="mt-1 text-xs font-semibold text-red-700">Pick one below</p>
+                              ) : null}
                               {isAdmin && worksheet.submitted && !isEditing && line.stock_level == null ? (
                                 <p className="mt-1 text-xs text-brand-brown/65">
                                   Expected {line.expected_on_hand}
@@ -709,7 +752,8 @@ export default function FlowerDailyInventoryPage() {
                               </div>
                             )}
                           </li>
-                        ))}
+                          );
+                        })}
                       </ul>
                     ) : null}
                   </section>
@@ -719,6 +763,13 @@ export default function FlowerDailyInventoryPage() {
           </div>
 
           {showInputs ? (
+            <>
+            {showMissing && missingLevelLines.length > 0 ? (
+              <p className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                {missingLevelLines.length} item{missingLevelLines.length === 1 ? '' : 's'} still need out of stock, low,
+                or well-stocked. They are marked in red above.
+              </p>
+            ) : null}
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-brand-brown/70">
                 {enteredCount} of {worksheet.lines.length} entered. Blank counts save as 0
@@ -736,6 +787,7 @@ export default function FlowerDailyInventoryPage() {
                 {worksheet.submitted ? 'Save edited count' : 'Submit daily count'}
               </button>
             </div>
+            </>
           ) : null}
         </>
       ) : (
