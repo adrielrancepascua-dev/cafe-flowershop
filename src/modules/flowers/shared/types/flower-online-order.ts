@@ -128,6 +128,8 @@ export interface OnlineShopSettings {
   cutoffAt: string;
   fulfillmentDates: string[];
   dailyCap: number;
+  /** Per-branch max paid orders per day, keyed by branch id. Missing = dailyCap. */
+  branchCaps?: Record<string, number>;
   capOverrides: Record<string, number>;
   downpaymentPercent: number;
   paymentWindowHours: number;

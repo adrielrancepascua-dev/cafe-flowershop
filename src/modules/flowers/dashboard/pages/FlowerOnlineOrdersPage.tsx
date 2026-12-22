@@ -674,7 +674,112 @@ const ACTION_DONE: Record<OnlineOrderAction, string> = {
 const ONLINE_SHOP_URL = String(import.meta.env.VITE_ONLINE_SHOP_URL || 'https://customerfacing.vercel.app').replace(/\/+$/, '');
 
 type StockItem = { key: string; label: string; group: 'bouquet' | 'addon'; unit: 'orders' | 'stems' | 'pcs' };
-type StockInfo = { items: StockItem[]; usage: Record<string, number> };
+type StockInfo = { items: StockItem[]; usage: Record<string, number>; booked: Record<string, number> };
+
+function shortDate(date: string): string {
+  return new Date(`${date}T00:00:00+08:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' });
+}
+
+function BranchCapsSection({
+  branches,
+  dates,
+  values,
+  booked,
+  onChange,
+  onSetAll,
+}: {
+  branches: FlowerBranchOption[];
+  dates: string[];
+  values: Record<string, string>;
+  booked: Record<string, number> | null;
+  onChange: (branchId: string, value: string) => void;
+  onSetAll: (value: string) => void;
+}) {
+  const [allValue, setAllValue] = useState('');
+  const step = (branchId: string, delta: number) => {
+    const next = Math.max(0, (Number(values[branchId]) || 0) + delta);
+    onChange(branchId, String(next));
+  };
+
+  if (branches.length === 0) {
+    return <div className="mt-3 h-24 animate-pulse rounded-xl bg-brand-beige/40" />;
+  }
+
+  return (
+    <div className="mt-3 space-y-2">
+      {branches.map((branch) => {
+        const cap = Number(values[branch.id]) || 0;
+        return (
+          <div key={branch.id} className="rounded-xl border border-brand-muted/50 bg-white px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-semibold text-brand-dark">{branch.name}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  className="h-9 w-9 rounded-lg border border-brand-muted/60 text-lg leading-none text-brand-brown hover:bg-brand-beige/60"
+                  aria-label={`Fewer orders for ${branch.name}`}
+                  onClick={() => step(branch.id, -5)}
+                >
+                  −
+                </button>
+                <input
+                  className="flower-input h-9 w-16 px-2 text-center"
+                  inputMode="numeric"
+                  aria-label={`Orders per day for ${branch.name}`}
+                  value={values[branch.id] ?? ''}
+                  onChange={(event) => onChange(branch.id, event.target.value.replace(/\D/g, ''))}
+                />
+                <button
+                  type="button"
+                  className="h-9 w-9 rounded-lg border border-brand-muted/60 text-lg leading-none text-brand-brown hover:bg-brand-beige/60"
+                  aria-label={`More orders for ${branch.name}`}
+                  onClick={() => step(branch.id, 5)}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            {booked && dates.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {dates.map((date) => {
+                  const taken = booked[`${branch.id}|${date}`] ?? 0;
+                  const full = cap > 0 ? taken >= cap : true;
+                  return (
+                    <span
+                      key={date}
+                      className={`rounded-full px-2 py-0.5 text-[11px] ${full ? 'bg-red-50 text-red-700' : 'bg-brand-beige/50 text-brand-brown'}`}
+                    >
+                      {shortDate(date)}: {taken}/{cap}
+                      {full ? ' · Full' : ''}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      <div className="flex items-center gap-2 pt-1">
+        <span className="text-xs text-brand-brown/80">Same for all branches:</span>
+        <input
+          className="flower-input h-9 w-16 px-2 text-center"
+          inputMode="numeric"
+          aria-label="Orders per day for every branch"
+          value={allValue}
+          onChange={(event) => setAllValue(event.target.value.replace(/\D/g, ''))}
+        />
+        <button
+          type="button"
+          className="flower-btn-secondary h-9 px-3 py-0 text-xs"
+          disabled={allValue === ''}
+          onClick={() => onSetAll(allValue)}
+        >
+          Apply
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function groupTitle(item: StockItem): string {
   if (item.group === 'addon') return item.unit === 'stems' ? 'Add-on flowers (stems)' : 'Add-ons';
@@ -830,13 +935,15 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
   const [stockInfo, setStockInfo] = useState<StockInfo | null>(null);
   const [stockError, setStockError] = useState('');
   const [limitValues, setLimitValues] = useState<Record<string, string>>({});
+  const [branches, setBranches] = useState<FlowerBranchOption[]>([]);
+  const [capValues, setCapValues] = useState<Record<string, string>>({});
 
   async function loadStockInfo() {
     try {
       const response = await fetch(`${ONLINE_SHOP_URL}/api/stock`, { cache: 'no-store' });
       if (!response.ok) throw new Error(String(response.status));
       const data = (await response.json()) as StockInfo;
-      setStockInfo({ items: data.items ?? [], usage: data.usage ?? {} });
+      setStockInfo({ items: data.items ?? [], usage: data.usage ?? {}, booked: data.booked ?? {} });
       setStockError('');
     } catch {
       setStockError('Could not load the bouquet list from the website. Limits are unchanged; try again in a moment.');
@@ -845,7 +952,12 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
 
   useEffect(() => {
     void loadStockInfo();
-    void getOnlineShopSettings().then((value) => {
+    void Promise.all([getOnlineShopSettings(), listFlowerBranches()]).then(([value, branchRows]) => {
+      const active = branchRows.filter((row) => row.is_active);
+      setBranches(active);
+      setCapValues(
+        Object.fromEntries(active.map((branch) => [branch.id, String(value.branchCaps?.[branch.id] ?? value.dailyCap ?? 0)])),
+      );
       setSettings(value);
       setLimitValues(
         Object.fromEntries(Object.entries(value.stockLimits ?? {}).map(([key, limit]) => [key, String(limit)])),
@@ -877,6 +989,14 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
         orderingOpen: settings?.orderingOpen,
         fulfillmentDates: dates,
         dailyCap: Number(settings?.dailyCap) || 0,
+        branchCaps: {
+          ...(settings?.branchCaps ?? {}),
+          ...Object.fromEntries(
+            Object.entries(capValues)
+              .filter(([, value]) => value !== '')
+              .map(([branchId, value]) => [branchId, Math.max(0, Number(value))]),
+          ),
+        },
         downpaymentPercent: Math.min(100, Math.max(1, Number(settings?.downpaymentPercent) || 50)),
         paymentWindowHours: Math.max(1, Number(settings?.paymentWindowHours) || 24),
         confirmTargetHours: Math.max(1, Number(settings?.confirmTargetHours) || 12),
@@ -933,15 +1053,6 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
         </label>
         <EventDatesPicker dates={dates} onChange={setDates} />
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-brand-brown">Orders per branch per day</span>
-          <input
-            className="flower-input"
-            inputMode="numeric"
-            value={settings.dailyCap ?? ''}
-            onChange={(event) => update({ dailyCap: Number(event.target.value.replace(/\D/g, '')) })}
-          />
-        </label>
-        <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-brand-brown">Downpayment %</span>
           <input
             className="flower-input"
@@ -968,6 +1079,24 @@ function SettingsPanel({ onClose, actorName }: { onClose: () => void; actorName:
             onChange={(event) => update({ confirmTargetHours: Number(event.target.value.replace(/\D/g, '')) })}
           />
         </label>
+      </div>
+      <div className="mt-5">
+        <h4 className="text-sm font-semibold text-brand-dark">Orders per day, per branch</h4>
+        <p className="mt-1 text-xs text-brand-brown/70">
+          The most paid orders each branch can take on each pickup / delivery date. When a date is full, customers can't
+          pick it for that branch. The chips show paid orders so far.
+        </p>
+        <BranchCapsSection
+          branches={branches}
+          dates={dates}
+          values={capValues}
+          booked={stockInfo?.booked ?? null}
+          onChange={(branchId, value) => setCapValues((current) => ({ ...current, [branchId]: value }))}
+          onSetAll={(value) => {
+            setCapValues(Object.fromEntries(branches.map((branch) => [branch.id, value])));
+            update({ dailyCap: Number(value) });
+          }}
+        />
       </div>
       <div className="mt-5">
         <h4 className="text-sm font-semibold text-brand-dark">Limited bouquets &amp; add-on stock</h4>
