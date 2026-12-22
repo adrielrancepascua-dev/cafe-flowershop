@@ -208,7 +208,7 @@ export function buildOrderEmail(kind, order) {
         eyebrow: 'Paid & secured',
         title: 'Your bouquet is secured',
         intro: isDelivery
-          ? `We'll deliver on ${formatDate(order.fulfillment_date)} between 7:00 AM and 3:00 PM. We'll email you when it's on the way.`
+          ? `We'll deliver on ${formatDate(order.fulfillment_date)} between 7:00 AM and 4:00 PM. We'll email you when it's on the way.`
           : `See you on ${formatDate(order.fulfillment_date)} at our ${escapeHtml(order.branch_name || '')} branch — any time.`,
         rows,
         button: { href: link, label: 'View your order' },

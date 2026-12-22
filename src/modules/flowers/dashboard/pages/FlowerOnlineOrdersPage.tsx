@@ -516,7 +516,7 @@ function OrderDetail({
               {showBranch ? <DetailRow label="Branch">{order.branch_name}</DetailRow> : null}
               <DetailRow label={order.fulfillment === 'delivery' ? 'Delivery' : 'Pickup'}>
                 {formatDay(order.fulfillment_date)}
-                {order.fulfillment === 'delivery' ? ' · 7 AM – 3 PM' : order.preferred_time ? ` · ${order.preferred_time}` : ''}
+                {order.fulfillment === 'delivery' ? ' · 7 AM – 4 PM' : order.preferred_time ? ` · ${order.preferred_time}` : ''}
               </DetailRow>
               <DetailRow label="Customer">
                 {order.customer_name}
