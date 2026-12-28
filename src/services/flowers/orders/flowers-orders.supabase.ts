@@ -24,11 +24,9 @@ import {
 } from '../inventory/flowers-inventory.supabase';
 import {
   extraOrderDeductionByProduct,
-  hasCompleteOrderDeduction,
   HISTORICAL_RECONCILE_BUG_STARTED_AT,
   INVENTORY_AUTO_DEDUCT_PAUSED,
   netOrderDeductedByProduct,
-  planOrderInventoryDeduction,
   quantitiesToForceRestoreByProduct,
 } from '../../../modules/flowers/shared/utils/flower-inventory-deduct';
 import { resolveOrderAttachmentUrl, resolveOrderAttachments } from './flowers-order-attachments';
@@ -378,48 +376,6 @@ async function listMovementsForOrderDeduct(order: FlowerOrder) {
   });
 }
 
-async function deductInventoryForOrder(order: FlowerOrder): Promise<{ wrote: boolean }> {
-  await validateFlowerOrderStockSupabase(order.branch_id, order.items);
-
-  const movements = await listMovementsForOrderDeduct(order);
-
-  const planned = planOrderInventoryDeduction({
-    orderId: order.id,
-    branchId: order.branch_id,
-    items: order.items,
-    movements,
-  });
-
-  // Already fully covered by prior order_deduct rows — keep the claim, do nothing.
-  if (planned.length === 0) {
-    return { wrote: false };
-  }
-
-  for (const item of planned) {
-    await deductFlowerInventoryForOrderSupabase({
-      branchId: order.branch_id,
-      productId: item.product_id,
-      quantity: item.quantity,
-      orderId: order.id,
-      receiver: order.receiver,
-    });
-  }
-
-  const latestMovements = await listMovementsForOrderDeduct(order);
-
-  if (
-    !hasCompleteOrderDeduction({
-      orderId: order.id,
-      items: order.items,
-      movements: latestMovements,
-    })
-  ) {
-    throw new Error(`Inventory deduction incomplete for order ${order.id}.`);
-  }
-
-  return { wrote: true };
-}
-
 async function restoreInventoryIfDeductedSupabase(order: FlowerOrder): Promise<void> {
   if (!order.inventory_deducted) {
     return;
@@ -594,66 +550,17 @@ async function claimAndDeductOrderSupabase(order: FlowerOrder): Promise<boolean>
 
   const supabase = await requireAuthenticatedSupabaseClient();
 
-  // Heal stale false flags: movements already cover the order — set claim, do not re-deduct.
-  try {
-    const existingMovements = await listMovementsForOrderDeduct(order);
-    if (
-      hasCompleteOrderDeduction({
-        orderId: order.id,
-        items: order.items,
-        movements: existingMovements,
-      }) &&
-      netOrderDeductedByProduct(existingMovements, order.id).size > 0
-    ) {
-      await supabase.from('flower_orders').update({ inventory_deducted: true }).eq('id', order.id);
-      return false;
-    }
-  } catch (healError) {
-    console.warn('Pre-claim deduct completeness check failed.', { orderId: order.id, healError });
-  }
+  // One database transaction removes the stock and sets inventory_deducted, so a
+  // dropped connection can't leave the order marked with nothing removed.
+  // See supabase/add_atomic_order_deduct.sql.
+  const { data, error } = await supabase.rpc('flower_deduct_order', { p_order_id: order.id });
 
-  const { data: claimed, error: claimError } = await supabase
-    .from('flower_orders')
-    .update({ inventory_deducted: true })
-    .eq('id', order.id)
-    .eq('inventory_deducted', false)
-    .select('id')
-    .maybeSingle();
-
-  if (claimError) {
-    console.warn('Inventory deduct claim failed.', { orderId: order.id, claimError });
-    return false;
-  }
-
-  if (!claimed) {
-    return false;
-  }
-
-  let wrote = false;
-  try {
-    const result = await deductInventoryForOrder(order);
-    wrote = result.wrote;
-    return true;
-  } catch (error) {
-    // Never release after a successful write, or when any order_deduct already exists.
-    // Releasing here is what lets the 60s poll / force button deduct the full order again.
-    if (!wrote) {
-      try {
-        const movements = await listMovementsForOrderDeduct(order);
-        const alreadyDeducted = netOrderDeductedByProduct(movements, order.id);
-        if (alreadyDeducted.size === 0) {
-          await supabase
-            .from('flower_orders')
-            .update({ inventory_deducted: false })
-            .eq('id', order.id);
-        }
-      } catch (releaseError) {
-        console.warn('Failed to evaluate deduct claim release.', { orderId: order.id, releaseError });
-      }
-    }
+  if (error) {
     console.warn('Inventory deduction failed for order.', { orderId: order.id, error });
     return false;
   }
+
+  return data === true;
 }
 
 export async function restoreHistoricalReconcileDeductionsSupabase(): Promise<{
