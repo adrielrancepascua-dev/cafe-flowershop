@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { BarChart3, CalendarDays, ClipboardCheck, ClipboardList, Globe, Home, Package, Receipt, Sprout, Users } from 'lucide-react';
+import { BarChart3, CalendarDays, ClipboardCheck, ClipboardList, Clock, Globe, Home, Package, Receipt, Sprout, Users } from 'lucide-react';
 import { useFlowerAuth } from '../../../../lib/auth/FlowerAuthContext';
 import FlowerBrandLogo from './FlowerBrandLogo';
 const BASE_LINKS = [
@@ -8,6 +8,7 @@ const BASE_LINKS = [
   { label: 'Online', to: '/dashboard/flowers/online-orders', icon: Globe, end: false, adminOnly: false },
   { label: 'Inventory', to: '/dashboard/flowers/inventory', icon: Package, end: false, adminOnly: false },
   { label: 'Count', to: '/dashboard/flowers/daily-count', icon: ClipboardCheck, end: false, adminOnly: false },
+  { label: 'Time in', to: '/dashboard/flowers/attendance', icon: Clock, end: false, adminOnly: false },
   { label: 'Expenses', to: '/dashboard/flowers/expenses', icon: Receipt, end: false, adminOnly: false },
   { label: 'Reports', to: '/dashboard/flowers/reports', icon: BarChart3, end: false, adminOnly: false },
   { label: 'Supplies', to: '/dashboard/flowers/supplies', icon: ClipboardList, end: false, adminOnly: true },

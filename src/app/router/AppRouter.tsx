@@ -10,6 +10,7 @@ const FlowerDailyInventoryPage = lazy(() => import('../../modules/flowers/dashbo
 const FlowerSuppliesPage = lazy(() => import('../../modules/flowers/dashboard/pages/FlowerSuppliesPage'));
 const FlowerExpensesPage = lazy(() => import('../../modules/flowers/dashboard/pages/FlowerExpensesPage'));
 const FlowerReportsPage = lazy(() => import('../../modules/flowers/dashboard/pages/FlowerReportsPage'));
+const FlowerAttendancePage = lazy(() => import('../../modules/flowers/dashboard/pages/FlowerAttendancePage'));
 const FlowerTeamPage = lazy(() => import('../../modules/flowers/dashboard/pages/FlowerTeamPage'));
 import RequireStaffOnboarding from '../../modules/flowers/dashboard/components/RequireStaffOnboarding';
 import FlowerLoginPage from '../../modules/flowers/dashboard/pages/FlowerLoginPage';
@@ -41,6 +42,7 @@ export default function AppRouter() {
           <Route path="flowers/supplies" element={<FlowerSuppliesPage />} />
           <Route path="flowers/expenses" element={<FlowerExpensesPage />} />
           <Route path="flowers/reports" element={<FlowerReportsPage />} />
+          <Route path="flowers/attendance" element={<FlowerAttendancePage />} />
           <Route path="flowers/team" element={<FlowerTeamPage />} />
         </Route>
 
