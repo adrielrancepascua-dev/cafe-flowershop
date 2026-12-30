@@ -168,7 +168,14 @@ function ClockPanel({ people, branches, fixedBranchId }: ClockPanelProps) {
   async function handleSnap(selfieDataUrl: string) {
     if (!active) return;
     const { person, action } = active;
-    const saved = await clockFlowerAttendance({ person, action, selfieDataUrl });
+    let saved: FlowerAttendanceRecord;
+    try {
+      saved = await clockFlowerAttendance({ person, action, selfieDataUrl });
+    } catch (error) {
+      // The connection may have dropped after it was saved, so show what the server really has.
+      void load().then((next) => next && setLoaded(next)).catch(() => undefined);
+      throw error;
+    }
     // Show it at once; the reload below only confirms it.
     setLoaded((current) =>
       current ? { ...current, records: [...current.records.filter((record) => record.id !== saved.id), saved] } : current,

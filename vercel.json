@@ -1,9 +1,4 @@
 {
-  "git": {
-    "deploymentEnabled": {
-      "claude/attendance": false
-    }
-  },
   "rewrites": [
     {
       "source": "/api/(.*)",

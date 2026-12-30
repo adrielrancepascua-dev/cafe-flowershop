@@ -1,5 +1,5 @@
 -- Attendance: selfie clock in / clock out on the shop's device.
--- NOT YET RUN ON THE LIVE DATABASE. Only adds new things; nothing existing is changed.
+-- Only adds new things; nothing existing is changed.
 -- Safe to run more than once. Run after add_co_admin_role.sql.
 
 create table if not exists public.flower_attendance_people (
@@ -172,3 +172,5 @@ drop policy if exists "flower_attendance_selfies_admin_delete" on storage.object
 create policy "flower_attendance_selfies_admin_delete"
   on storage.objects for delete to authenticated
   using (bucket_id = 'attendance-selfies' and public.flower_is_admin());
+
+notify pgrst, 'reload schema';
