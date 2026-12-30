@@ -12,12 +12,19 @@
   "functions": {
     "api/cleanup-order-photos.mjs": {
       "maxDuration": 60
+    },
+    "api/cleanup-attendance-selfies.mjs": {
+      "maxDuration": 60
     }
   },
   "crons": [
     {
       "path": "/api/cleanup-order-photos",
       "schedule": "0 19 * * *"
+    },
+    {
+      "path": "/api/cleanup-attendance-selfies",
+      "schedule": "30 19 * * *"
     }
   ]
 }

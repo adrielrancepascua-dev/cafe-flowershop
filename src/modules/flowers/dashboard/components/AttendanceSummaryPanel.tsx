@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   deleteFlowerAttendanceRecord,
-  getFlowerAttendanceSelfieUrl,
   listFlowerAttendanceRecords,
   undoFlowerAttendanceOut,
 } from '../../../../services/flowers/attendance';
@@ -22,37 +21,8 @@ import {
   type FlowerAttendancePeriod,
 } from '../../shared/utils/flower-attendance';
 import { toManilaDateKeyFromDate } from '../../shared/utils/flower-format';
+import AttendanceSelfie from './AttendanceSelfie';
 import FlowerConfirmDialog from './FlowerConfirmDialog';
-
-function Selfie({ path, label }: { path: string; label: string }) {
-  const [url, setUrl] = useState('');
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!path) return;
-    let cancelled = false;
-    getFlowerAttendanceSelfieUrl(path)
-      .then((next) => !cancelled && setUrl(next))
-      .catch(() => !cancelled && setFailed(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [path]);
-
-  if (!path || failed) {
-    return (
-      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-brand-beige/50 text-center text-[10px] leading-tight text-brand-brown/50">
-        No photo
-      </span>
-    );
-  }
-  if (!url) return <span className="h-14 w-14 shrink-0 animate-pulse rounded-lg bg-brand-beige/60" />;
-  return (
-    <a href={url} target="_blank" rel="noreferrer" className="shrink-0">
-      <img src={url} alt={label} className="h-14 w-14 rounded-lg object-cover" loading="lazy" onError={() => setFailed(true)} />
-    </a>
-  );
-}
 
 type PendingFix = { kind: 'day' | 'out'; record: FlowerAttendanceRecord; name: string };
 
@@ -218,14 +188,14 @@ export default function AttendanceSummaryPanel({ people, branches }: AttendanceS
                           ) : null}
                         </span>
                         <span className="flex items-center gap-2 text-sm text-brand-brown">
-                          <Selfie path={record.selfie_in} label={`${row.person.name}, time in`} />
+                          <AttendanceSelfie path={record.selfie_in} label={`${row.person.name}, time in`} />
                           <span>
                             <span className="block text-[11px] text-brand-brown/60">In</span>
                             {formatAttendanceTime(record.time_in)}
                           </span>
                         </span>
                         <span className="flex items-center gap-2 text-sm text-brand-brown">
-                          {record.time_out ? <Selfie path={record.selfie_out} label={`${row.person.name}, time out`} /> : null}
+                          {record.time_out ? <AttendanceSelfie path={record.selfie_out} label={`${row.person.name}, time out`} /> : null}
                           <span>
                             <span className="block text-[11px] text-brand-brown/60">Out</span>
                             {record.time_out ? (

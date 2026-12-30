@@ -18,6 +18,7 @@ import {
   shiftDateKey,
 } from '../../shared/utils/flower-attendance';
 import { toManilaDateKeyFromDate } from '../../shared/utils/flower-format';
+import AttendanceSelfie from '../components/AttendanceSelfie';
 import AttendanceSelfieModal from '../components/AttendanceSelfieModal';
 import AttendanceStaffPanel from '../components/AttendanceStaffPanel';
 import AttendanceSummaryPanel from '../components/AttendanceSummaryPanel';
@@ -255,9 +256,25 @@ function ClockPanel({ people, branches, fixedBranchId }: ClockPanelProps) {
             const canOut = Boolean(state?.open);
             return (
               <li key={person.id} className="flex items-center gap-3 px-4 py-4">
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-base font-semibold text-brand-dark">{person.name}</span>
-                  {overnight ? <span className="block text-xs text-amber-800">Still in since {formatAttendanceDay(overnight.work_date)}</span> : null}
+                <span className="min-w-0 flex-1 sm:flex sm:items-center sm:justify-between sm:gap-3">
+                  <span className="block min-w-0">
+                    <span className="block break-words text-base font-semibold text-brand-dark">{person.name}</span>
+                    {overnight ? <span className="block text-xs text-amber-800">Still in since {formatAttendanceDay(overnight.work_date)}</span> : null}
+                  </span>
+                  {isAdminView && shown ? (
+                    <span className="mt-2 flex shrink-0 gap-2 text-center text-[11px] text-brand-brown/65 sm:mt-0">
+                      <span>
+                        <AttendanceSelfie path={shown.selfie_in} label={`${person.name}, time in`} />
+                        In
+                      </span>
+                      {shown.time_out ? (
+                        <span>
+                          <AttendanceSelfie path={shown.selfie_out} label={`${person.name}, time out`} />
+                          Out
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="flex shrink-0 gap-3 text-center">
                   <span>
