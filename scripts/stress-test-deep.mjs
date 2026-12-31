@@ -6,8 +6,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BASE_URL = 'https://flower-backoffice-demo.vercel.app';
-const ADMIN_EMAIL = 'admin@yourshop.com';
-const ADMIN_PASSWORD = '111';
+const ADMIN_EMAIL = process.env.STRESS_TEST_EMAIL;
+const ADMIN_PASSWORD = process.env.STRESS_TEST_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) throw new Error('Set STRESS_TEST_EMAIL and STRESS_TEST_PASSWORD first.');
 
 const results = [];
 
